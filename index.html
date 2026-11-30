@@ -647,11 +647,21 @@ function toast(msg, err) {
   var t = document.getElementById('toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.style.display = 'block';
   clearTimeout(toast._t); toast._t = setTimeout(function () { t.style.display = 'none'; }, err ? 5000 : 2500);
 }
-function act(action, payload, okMsg) {
-  payload = payload || {};
+// サーバーが混み合っていて受け付けられなかった（何も書いていない）ときの印。少し待って自動で送り直す
+function isBusy(msg) { return /^BUSY:/.test(msg || ''); }
+function busyText(msg) { return String(msg || '').replace(/^BUSY:/, ''); }
+function act(action, payload, okMsg, tries) {
+  payload = payload || {}; tries = tries || 0;
   if (action.indexOf('admin') !== 0) { payload.device = deviceId(); }
   return call(action, payload).then(function (data) { S = data; render(); if (okMsg) toast(okMsg); return true; })
-    .catch(function (e) { toast(e.message || String(e), true); return false; });
+    .catch(function (e) {
+      var msg = e.message || String(e);
+      if (isBusy(msg) && tries < 5) { // 最大5回まで、3秒おきに送り直す
+        toast(busyText(msg));
+        return new Promise(function (ok) { setTimeout(ok, 3000); }).then(function () { return act(action, payload, okMsg, tries + 1); });
+      }
+      toast(busyText(msg), true); return false;
+    });
 }
 
 function load() {
@@ -1260,12 +1270,19 @@ function doSync() {
   syncing = true;
   if (loc.confirmEnd) render(); // 「送信中」の表示に切り替える
   var ver = loc.ver;
-  call('sync', { match_id: mid, throws: loc.throws, leg3_first: loc.leg3_first, leg_orders: loc.leg_orders, base_rev: loc.base_rev, takeover: !!loc.takeover, device: deviceId() })
+  call('sync', { match_id: mid, throws: loc.throws, leg3_first: loc.leg3_first, leg_orders: loc.leg_orders, base_rev: loc.base_rev, takeover: !!loc.takeover, device: deviceId(), light: true })
     .then(function (data) {
       syncing = false;
       if (!LC[mid]) return; // 送信中に試合が取り消された
-      S = data;
-      var m = findM(mid);
+      var m;
+      if (data && data.light) { // 試合の途中: サーバーはこの試合の保存だけをした。手元の一覧の該当の試合だけ書き換える
+        m = findM(mid);
+        if (m) {
+          var cp = function (v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); };
+          m.rev = data.match.rev; m.scorer = data.match.scorer; m.status = data.match.status;
+          m.throws = cp(loc.throws); m.leg_orders = cp(loc.leg_orders); m.leg3_first = loc.leg3_first || null;
+        }
+      } else { S = data; m = findM(mid); }
       loc.sentVer = ver; loc.base_rev = m ? m.rev : loc.base_rev; loc.takeover = false;
       if (m && m.status === 'done') { lcDrop(mid); if (scoringId === mid) scoringId = null; toast('試合終了。結果を記録しました'); }
       else lcSave(mid);
@@ -1277,6 +1294,7 @@ function doSync() {
       if (!LC[mid]) return; // 送信中に試合が取り消された
       var msg = e.message || String(e);
       if (/^(SCORER|REV):/.test(msg)) { loc.conflict = msg.replace(/^(SCORER|REV):/, ''); lcSave(mid); render(); }
+      else if (isBusy(msg)) { render(); setTimeout(function () { queueSync(true); }, 3000); } // 混み合っていて受け付けられなかった: 3秒後に送り直す
       else if (/通信|fetch|network|Failed|timeout/i.test(msg)) { render(); setTimeout(function () { queueSync(); }, 5000); }
       else { toast(msg, true); render(); }
     });

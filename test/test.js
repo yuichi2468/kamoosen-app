@@ -596,11 +596,38 @@ t('点数で送った投擲もサーバーで同じように計算される', ()
   ['p1', 'p2'].forEach(id => g.__sheets.players.appendRow([id, id, '', '', true]));
   let r = g.api('start', { team1: ['p1'], team2: ['p2'], scoring: 'throws', device: 'd' });
   const mid = r.data.matches[0].id;
-  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 9 }, { kind: 'miss' }, { kind: 'normal', points: 11 }], leg_orders: [], base_rev: 0, device: 'd' });
+  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 9 }], leg_orders: [], base_rev: 0, device: 'd' });
+  eq([r.ok, r.data.matches[0].rev], [true, 1]); // 古い画面（light なし）には全体を返す
+  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 9 }, { kind: 'miss' }, { kind: 'normal', points: 11 }], leg_orders: [], base_rev: 1, device: 'd', light: true });
   eq(r.ok, true, r.error);
-  eq(r.data.matches[0].throws, [{ kind: 'normal', points: 9 }, { kind: 'miss' }, { kind: 'normal', points: 11 }]);
-  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 15 }], leg_orders: [], base_rev: 1, device: 'd' });
+  eq(r.data, { light: true, match: { id: mid, status: 'playing', rev: 2, scorer: '端末d' } }); // 試合の途中は短い返事
+  eq(g.api('watch', { match_id: mid }).data.match.throws, [{ kind: 'normal', points: 9 }, { kind: 'miss' }, { kind: 'normal', points: 11 }]);
+  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 15 }], leg_orders: [], base_rev: 2, device: 'd' });
   eq(r.ok, false);
+});
+t('送信の高速化: 混雑時は BUSY で何も書かない・計算し直しが混んでも記録は残る・書き込みはまとめる', () => {
+  const g = loadGas(); g.setup();
+  ['p1', 'p2'].forEach(id => g.__sheets.players.appendRow([id, id, '', '', true]));
+  let r = g.api('start', { team1: ['p1'], team2: ['p2'], device: 'd' });
+  const mid = r.data.matches[0].id;
+  const before = JSON.stringify(g.__sheets.matches.data);
+  g.__busy = true;
+  r = g.api('result', { match_id: mid, team1_legs: 2, team2_legs: 0, device: 'd' });
+  eq([r.ok, /^BUSY:/.test(r.error)], [false, true]);
+  eq(JSON.stringify(g.__sheets.matches.data), before); // 何も書いていないので、送り直しても安全
+  g.__busy = false; g.__docBusy = true; // 計算し直しが混んでいても、結果は保存され、画面には最新の順位が返る
+  r = g.api('result', { match_id: mid, team1_legs: 2, team2_legs: 0, device: 'd' }); eq(r.ok, true, r.error);
+  eq([r.data.matches.find(x => x.id === mid).status, r.data.players.find(p => p.id === 'p1').rating], ['done', 1524]);
+  assert(g.__sheets.log.data.some(row => row[1] === 'recalcSkipped'));
+  eq(g.api('adminRecalc', { admin_key: 'change-me' }).ok, false); // 運営の再計算は混雑をそのまま伝える
+  g.__docBusy = false;
+  r = g.api('adminRecalc', { admin_key: 'change-me' }); eq(r.ok, true, r.error);
+  eq(g.__sheets.ranking.data.find(row => row[1] === 'p1')[3], 1524);
+  // setCells_ はほかの列を変えない
+  const sh = g.__sheets.matches, row = sh.data.findIndex(x => x[0] === mid) + 1, head = sh.data[0];
+  const keep = sh.data[row - 1].slice();
+  g.setCells_('matches', row, { note: 'メモ', team1_score: 7, winner: 1, nope: 1 });
+  sh.data[row - 1].forEach((v, i) => { const h = head[i]; if (h === 'note') eq(v, 'メモ'); else if (h === 'team1_score') eq(v, 7); else assert.strictEqual(v, keep[i], h); });
 });
 t('1投ごとの試合を途中で「結果だけ入力」に切り替えられる', () => {
   const g = loadGas();

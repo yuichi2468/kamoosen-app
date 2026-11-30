@@ -13,7 +13,8 @@ function makeSheet(name) {
     setValues(v) { ensure(r + v.length - 1, c + v[0].length - 1); v.forEach((row, i) => row.forEach((x, j) => { data[r - 1 + i][c - 1 + j] = x; })); return this; },
     setValue(x) { ensure(r, c); data[r - 1][c - 1] = x; return this; },
     setFontWeight() { return this; },
-    createFilter() { if (filter) throw new Error('フィルタはすでにあります'); filter = { range: [r, c, nr, nc], remove() { filter = null; } }; return filter; }, setNumberFormat() { return this; }, setNote() { return this; }
+    createFilter() { if (filter) throw new Error('フィルタはすでにあります'); filter = { range: [r, c, nr, nc], remove() { filter = null; }, getRange() { return { getNumRows: () => nr, getNumColumns: () => nc }; } }; return filter; },
+    clearContent() { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (data[r - 1 + i] && data[r - 1 + i][c - 1 + j] !== undefined) data[r - 1 + i][c - 1 + j] = ''; return this; }, setNumberFormat() { return this; }, setNote() { return this; }
   });
   return {
     name, data,
@@ -47,7 +48,7 @@ function loadGas(opts = {}) {
     console, Math, JSON, Number, String, Array, Object, isNaN, parseInt, parseFloat, Error,
     Date: FakeDate,
     SpreadsheetApp: { getActiveSpreadsheet: () => ss, getUi: () => ({ createMenu: () => ({ addItem() { return this; }, addToUi() {} }) }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return !ctx.__busy; }, releaseLock() {} }), getDocumentLock: () => ({ waitLock() {}, tryLock() { return !ctx.__docBusy; }, releaseLock() {} }) },
     Utilities: { formatDate: (d) => d.toISOString().replace(/\D/g, '').slice(2, 14) },
     HtmlService: {}, ContentService: {}
   };
