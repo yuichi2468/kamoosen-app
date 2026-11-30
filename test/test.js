@@ -596,11 +596,13 @@ t('点数で送った投擲もサーバーで同じように計算される', ()
   ['p1', 'p2'].forEach(id => g.__sheets.players.appendRow([id, id, '', '', true]));
   let r = g.api('start', { team1: ['p1'], team2: ['p2'], scoring: 'throws', device: 'd' });
   const mid = r.data.matches[0].id;
-  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 9 }, { kind: 'miss' }, { kind: 'normal', points: 11 }], leg_orders: [], base_rev: 0, device: 'd' });
+  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 9 }], leg_orders: [], base_rev: 0, device: 'd' });
+  eq([r.ok, r.data.matches[0].rev], [true, 1]); // 古い画面（light なし）には全体を返す
+  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 9 }, { kind: 'miss' }, { kind: 'normal', points: 11 }], leg_orders: [], base_rev: 1, device: 'd', light: true });
   eq(r.ok, true, r.error);
-  eq(r.data, { light: true, match: { id: mid, status: 'playing', rev: 1, scorer: '端末d' } }); // 試合の途中は短い返事
+  eq(r.data, { light: true, match: { id: mid, status: 'playing', rev: 2, scorer: '端末d' } }); // 試合の途中は短い返事
   eq(g.api('watch', { match_id: mid }).data.match.throws, [{ kind: 'normal', points: 9 }, { kind: 'miss' }, { kind: 'normal', points: 11 }]);
-  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 15 }], leg_orders: [], base_rev: 1, device: 'd' });
+  r = g.api('sync', { match_id: mid, throws: [{ kind: 'normal', points: 15 }], leg_orders: [], base_rev: 2, device: 'd' });
   eq(r.ok, false);
 });
 t('送信の高速化: 混雑時は BUSY で何も書かない・計算し直しが混んでも記録は残る・書き込みはまとめる', () => {

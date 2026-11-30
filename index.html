@@ -1270,7 +1270,7 @@ function doSync() {
   syncing = true;
   if (loc.confirmEnd) render(); // 「送信中」の表示に切り替える
   var ver = loc.ver;
-  call('sync', { match_id: mid, throws: loc.throws, leg3_first: loc.leg3_first, leg_orders: loc.leg_orders, base_rev: loc.base_rev, takeover: !!loc.takeover, device: deviceId() })
+  call('sync', { match_id: mid, throws: loc.throws, leg3_first: loc.leg3_first, leg_orders: loc.leg_orders, base_rev: loc.base_rev, takeover: !!loc.takeover, device: deviceId(), light: true })
     .then(function (data) {
       syncing = false;
       if (!LC[mid]) return; // 送信中に試合が取り消された

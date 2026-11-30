@@ -1343,7 +1343,9 @@ function writeLocked_(action, p) {
       schedAutoOnEnd_(m, now, device);
       return { recalc: true, by: device };
     }
-    // 試合の途中は、その試合の保存だけして短い返事を返す（ランキングなどは試合終了時と定期の読み込みで更新）
+    // 試合の途中は、その試合の保存だけして短い返事を返す（ランキングなどは試合終了時と定期の読み込みで更新）。
+    // 短い返事を読める新しい画面（light: true を送る）だけ。更新前から開いたままの古い画面には、これまでどおり全体を返す
+    if (!p.light) return {};
     return { value: { light: true, match: { id: m.match_id, status: 'playing', rev: upd.rev, scorer: upd.scorer } } };
   }
   throw new Error('不明な操作です');
