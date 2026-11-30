@@ -553,9 +553,11 @@ function writeStatsSheet_(rows) {
   var head = HEADERS.stats, w = head.length, g = [];
   STATS_GROUPS.forEach(function (x) { for (var i = 0; i < x[1]; i++) g.push(i === 0 ? x[0] : ''); });
   var out = [g, head].concat(rows);
-  sh.clearContents();
-  sh.getRange(1, 1, out.length, w).setValues(out);
+  writeTable_(sh, out, w);
   try {
+    // 見出しの太字・固定・表示形式・フィルタは、行数が変わったときだけ付け直す（毎回作り直すと遅いため）
+    var f0 = sh.getFilter();
+    if (f0) { var fr = f0.getRange(); if (fr.getNumRows() === out.length - 1 && fr.getNumColumns() === w) return; }
     sh.getRange(1, 1, 2, w).setFontWeight('bold');
     sh.setFrozenRows(2);
     sh.setFrozenColumns(2);
@@ -1029,13 +1031,32 @@ function readBonus_() {
 
 function colIndex_(name, col) { return HEADERS[name].indexOf(col) + 1; }
 
+/**
+ * 1行の複数の列を書き換える。並んでいる列はまとめて1回で書く（1セルずつ書くと遅いため）。
+ * 渡した列だけを書き、ほかの列（delta など）には触れない
+ */
 function setCells_(name, row, obj) {
   var sh = sheet_(name);
   var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-  Object.keys(obj).forEach(function (k) {
-    var c = head.indexOf(k);
-    if (c >= 0) sh.getRange(row, c + 1).setValue(obj[k]);
-  });
+  var cols = Object.keys(obj).map(function (k) { return { c: head.indexOf(k) + 1, v: obj[k] }; })
+    .filter(function (x) { return x.c > 0; }).sort(function (a, b) { return a.c - b.c; });
+  var i = 0;
+  while (i < cols.length) {
+    var j = i;
+    while (j + 1 < cols.length && cols[j + 1].c === cols[j].c + 1) j++;
+    sh.getRange(row, cols[i].c, 1, j - i + 1).setValues([cols.slice(i, j + 1).map(function (x) { return x.v; })]);
+    i = j + 1;
+  }
+}
+
+/**
+ * 表を上書きする。先に書いてから余った行だけ消す（clearContents で一度空にすると、
+ * その間に読んだ画面が空の表を受け取ることがあるため）
+ */
+function writeTable_(sh, out, width) {
+  var old = sh.getLastRow();
+  sh.getRange(1, 1, out.length, width).setValues(out);
+  if (old > out.length) sh.getRange(out.length + 1, 1, old - out.length, Math.max(width, sh.getLastColumn())).clearContent();
 }
 
 function appendObj_(name, obj) {
@@ -1058,12 +1079,11 @@ function recalc() {
 
   // ranking シート
   var sh = sheet_(SHEET.ranking);
-  sh.clearContents();
   var out = [HEADERS.ranking].concat(rows.map(function (r) {
     return [r.rank, r.player_id, r.name, r.rating, r.bonus, r.total, r.matches, r.team_matches,
             r.eligible ? '○' : '', r.qualify_zone ? '通過圏内' : (r.playoff ? 'プレーオフ' : ''), now];
   }));
-  sh.getRange(1, 1, out.length, HEADERS.ranking.length).setValues(out);
+  writeTable_(sh, out, HEADERS.ranking.length);
 
   // matches の delta 列（確認用）
   var msh = sheet_(SHEET.matches);
@@ -1087,7 +1107,6 @@ function recalc() {
     var doneIds = {};
     matches.forEach(function (m) { if (m.status === 'done') doneIds[m.match_id] = true; });
     var ts = computeThrowStats(readTable_(SHEET.throws), doneIds), ss1 = computeSinglesStats(matches);
-    psh.clearContents();
     var pout = [HEADERS.player_stats];
     var blank = function (v) { return v === null || v === undefined ? '' : v; };
     players.forEach(function (p) {
@@ -1100,7 +1119,7 @@ function recalc() {
                  blank(y.first_sets), blank(y.first_won), blank(y.first_rate), blank(y.second_sets), blank(y.second_won), blank(y.second_rate),
                  blank(y.throws), blank(y.hits), blank(y.hit_rate), blank(y.lose_avg), blank(y.lose_sets), now]);
     });
-    psh.getRange(1, 1, pout.length, HEADERS.player_stats.length).setValues(pout);
+    writeTable_(psh, pout, HEADERS.player_stats.length);
   }
   // 全員のスタッツ（stats シート。見るだけの表）
   var tStats = ts || {};
@@ -1118,8 +1137,7 @@ function recalc() {
       var e = extra[p.player_id];
       if (e) eout.push([p.player_id, p.name, e.wins, e.wins_pt, e.partners, e.partners_pt, e.opponents, e.opponents_pt, e.rookie_pt, e.total, e.applied ? '締切後' : '予選中', now]);
     });
-    esh.clearContents();
-    esh.getRange(1, 1, eout.length, HEADERS.extra_bonus.length).setValues(eout);
+    writeTable_(esh, eout, HEADERS.extra_bonus.length);
   }
   // 特別賞（awards シート）
   var ash = ss_().getSheetByName(SHEET.awards);
@@ -1129,8 +1147,7 @@ function recalc() {
       a.entries.forEach(function (e) { aout.push([a.name, e.rank, e.player_id, e.name, e.value, e.detail, now]); });
     });
     aw.memorial.entries.forEach(function (e) { aout.push(['メモリアル賞', e.n + '戦目', e.ids.join(','), e.names, e.n, shortDate_(e.at), now]); });
-    ash.clearContents();
-    ash.getRange(1, 1, aout.length, HEADERS.awards.length).setValues(aout);
+    writeTable_(ash, aout, HEADERS.awards.length);
   }
   return { players: players, matches: matches, cfg: cfg, result: res, ranking: rows, bonus: bonus };
 }
@@ -1138,6 +1155,10 @@ function recalc() {
 /* =====================================================================
  *  API（画面から呼ばれる）
  * ===================================================================== */
+
+// ロックを待つ最大時間と、待ちきれなかったときのメッセージ（画面は BUSY: を見て自動で送り直す。何も書いていないので送り直しても安全）
+var LOCK_WAIT_MS = 20000;
+var BUSY_MSG = 'BUSY:混み合っています。自動でもう一度送ります';
 
 function api(action, payload) {
   var out;
@@ -1175,147 +1196,169 @@ function handle_(action, p) {
   var writeActions = { start: 1, result: 1, cancel: 1, sync: 1, adminVoid: 1, adminRestore: 1, adminRecalc: 1, adminCheck: 1, adminSetting: 1 };
   if (!writeActions[action]) throw new Error('不明な操作です: ' + action);
 
+  // 書き込みはロックの中で行い、ランキングなどの計算し直しと画面に返すデータの作成はロックの外で行う。
+  // ロックを持つ時間を短くして、ほかの試合の送信を待たせないため
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  if (!lock.tryLock(LOCK_WAIT_MS)) throw new Error(BUSY_MSG);
+  var after;
   try {
-    var cfg = readSettings_(), players = readPlayers_(), matches = readMatches_();
-    var now = Date.now();
-    if (action.indexOf('admin') === 0) {
-      if (String(p.admin_key || '') !== String(cfg.admin_key) || String(cfg.admin_key) === '') throw new Error('運営パスワードが違います');
-      if (action === 'adminCheck') return { ok: true };
-      if (action === 'adminRecalc') { recalc(); log_('adminRecalc', 'admin', ''); return publicState_(); }
-      if (action === 'adminSetting') {
-        var sk = String(p.key || '');
-        if (!ADMIN_SETTINGS.hasOwnProperty(sk)) throw new Error('この設定は変更できません: ' + sk);
-        var sv;
-        if (ADMIN_SETTINGS[sk] === 'bool') sv = p.value === true || String(p.value).toUpperCase() === 'TRUE';
-        else if (ADMIN_SETTINGS[sk] === 'count') {
-          // 試合数: 空欄は「予選の最低試合数と同じ」。それ以外は 0〜500 の整数
-          var rc = String(p.value === undefined || p.value === null ? '' : p.value).trim();
-          if (rc === '') sv = '';
-          else {
-            sv = Number(rc);
-            if (!/^\d+$/.test(rc) || sv > 500) throw new Error('試合数は 0〜500 の整数で入れてください');
-          }
-        } else {
-          // レート: 空欄は「固定レートから」。それ以外は 0〜5000 の整数
-          var raw = String(p.value === undefined || p.value === null ? '' : p.value).trim();
-          if (raw === '') sv = '';
-          else {
-            sv = Number(raw);
-            if (!/^-?\d+$/.test(raw) || sv < 0 || sv > 5000) throw new Error('レートは 0〜5000 の整数で入れてください');
-          }
-        }
-        setSetting_(sk, sv);
-        log_('adminSetting', 'admin', { key: sk, value: sv });
-        return publicState_();
-      }
-      var m0 = findMatch_(matches, p.match_id);
-      setCells_(SHEET.matches, m0._row, { status: action === 'adminVoid' ? 'void' : (m0.winner ? 'done' : 'playing'), note: p.note || m0.note || '' });
-      log_(action, 'admin', { match_id: p.match_id, note: p.note || '' });
-      recalc();
-      return publicState_();
-    }
-
-    // 記録者は選ばない。誰の端末から操作したかだけ、端末ごとのランダムな記号で記録する
-    var device = deviceLabel_(p.device);
-
-    if (action === 'start') {
-      var t1 = parseIds_(p.team1), t2 = parseIds_(p.team2);
-      var err = validateStart(t1, t2, players, matches, cfg, now);
-      if (err) throw new Error(err);
-      var id = 'M' + Utilities.formatDate(new Date(now), 'Asia/Tokyo', 'yyMMddHHmmss') + Math.floor(Math.random() * 90 + 10);
-      var scoring = p.scoring === 'throws' ? 'throws' : 'manual';
-      var row = { match_id: id, started_at: new Date(now), team1_ids: t1.join(','), team2_ids: t2.join(','), status: 'playing', started_by: device, scoring: scoring };
-      if (scoring === 'throws') {
-        if (!sheetExists_(SHEET.throws)) throw new Error('1投ごとの記録には throws シートが必要です。メニューの「鴨王戦 > 初期設定」をもう一度実行してください');
-        row.use_order = p.use_order || (t1.length === 1 && t2.length === 1) ? 'TRUE' : 'FALSE'; // 個人戦は投擲成績を必ず記録
-        row.first_team = Number(p.first_team) === 2 ? 2 : 1;
-        row.throws_json = '[]'; row.leg_orders = '[]'; row.rev = 0; row.scorer = device;
-      }
-      appendObj_(SHEET.matches, row);
-      schedAutoJoin_(t1.concat(t2), now, id, device); // 日程に登録していない人を、いまの時間に自動で追加（日程調整 設計書 16章）
-      log_('start', device, { match_id: id, team1: t1, team2: t2, scoring: scoring, use_order: row.use_order === 'TRUE', first_team: row.first_team || '' });
-      return publicState_();
-    }
-
-    var m = findMatch_(matches, p.match_id);
-
-    if (action === 'cancel') {
-      if (m.status !== 'playing') throw new Error('試合中の試合だけ取り消せます');
-      setCells_(SHEET.matches, m._row, { status: 'void', note: '開始取り消し' });
-      schedAutoRemove_(m.match_id, device);
-      log_('cancel', device, { match_id: m.match_id });
-      return publicState_();
-    }
-
-    if (action === 'result') {
-      var dl = toTime_(cfg.result_deadline);
-      if (!isNaN(dl) && now >= dl) throw new Error('結果入力の締切を過ぎています');
-      if (m.status !== 'playing') throw new Error('この試合はすでに結果が入力されています');
-      var e2 = validateResult(p.team1_legs, p.team2_legs);
-      if (e2) throw new Error(e2);
-      var winner = Number(p.team1_legs) === 2 ? 1 : 2;
-      setCells_(SHEET.matches, m._row, {
-        ended_at: new Date(now), team1_legs: Number(p.team1_legs), team2_legs: Number(p.team2_legs),
-        team1_score: p.team1_score === '' || p.team1_score === undefined ? '' : Number(p.team1_score),
-        team2_score: p.team2_score === '' || p.team2_score === undefined ? '' : Number(p.team2_score),
-        winner: winner, status: 'done', entered_by: device, scoring: 'manual'
-      });
-      log_('result', device, { match_id: m.match_id, legs: [p.team1_legs, p.team2_legs], score: [p.team1_score, p.team2_score] });
-      schedAutoOnEnd_(m, now, device);
-      recalc();
-      return publicState_();
-    }
-    if (action === 'sync') {
-      if (m.status !== 'playing') throw new Error('この試合はすでに終わっています');
-      if (m.scoring !== 'throws') throw new Error('この試合は1投ごとの記録ではありません');
-      if (!p.takeover) {
-        if (m.scorer && m.scorer !== device) throw new Error('SCORER:別の端末が記録中です');
-        if (Number(p.base_rev) !== m.rev) throw new Error('REV:ほかの端末で記録が更新されています');
-      }
-      var list = (p.throws || []).map(function (t) {
-        var o = { kind: t.kind === 'foul' ? 'foul' : t.kind === 'miss' ? 'miss' : 'normal' };
-        if (o.kind !== 'normal') return o;
-        if (t.points !== undefined && t.points !== null && t.points !== '') o.points = Number(t.points);
-        else o.pins = (t.pins || []).map(Number);
-        return o;
-      });
-      var leg3 = Number(p.leg3_first) === 1 || Number(p.leg3_first) === 2 ? Number(p.leg3_first) : null;
-      var orders = (p.leg_orders || []).map(function (lo) { return lo ? [parseIds_(lo[0]), parseIds_(lo[1])] : null; });
-      var em = engineMatch_(m); em.leg3_first = leg3; em.leg_orders = orders;
-      var eo = validateLegOrders(orders, em.team1, em.team2);
-      if (eo) throw new Error(eo);
-      var st = molkkyReplay(em, list);
-      if (st.error) throw new Error(st.error);
-      var upd = { throws_json: JSON.stringify(list), leg_orders: JSON.stringify(orders), rev: m.rev + 1, scorer: device, leg3_first: leg3 || '' };
-      if (st.finished) {
-        var dl2 = toTime_(cfg.result_deadline);
-        if (!isNaN(dl2) && now >= dl2) throw new Error('結果入力の締切を過ぎています');
-        upd.ended_at = new Date(now);
-        upd.team1_legs = st.legsWon[0]; upd.team2_legs = st.legsWon[1];
-        upd.team1_score = st.totals[0]; upd.team2_score = st.totals[1];
-        upd.winner = st.winner; upd.status = 'done'; upd.entered_by = device;
-      }
-      setCells_(SHEET.matches, m._row, upd);
-      if (p.takeover && m.scorer && m.scorer !== device) log_('takeover', device, { match_id: m.match_id, from: m.scorer });
-      if (st.finished) {
-        var tsh = sheet_(SHEET.throws), seqInLeg = {};
-        var rows = st.log.map(function (r) {
-          seqInLeg[r.leg] = (seqInLeg[r.leg] || 0) + 1;
-          return [m.match_id, r.leg, seqInLeg[r.leg], r.team, r.player, r.kind, r.pins.join(','), r.points, r.score_after, r.miss_streak, r.event];
-        });
-        if (rows.length) tsh.getRange(tsh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
-        log_('result', device, { match_id: m.match_id, legs: st.legsWon, score: st.totals, throws: rows.length });
-        schedAutoOnEnd_(m, now, device);
-        recalc();
-      }
-      return publicState_();
-    }
-    throw new Error('不明な操作です');
+    after = writeLocked_(action, p);
   } finally {
     lock.releaseLock();
   }
+  if (after.value) return after.value;
+  if (after.recalc) recalcSafe_(after.by, after.strict);
+  return publicState_();
+}
+
+/** ロックの中で行う書き込み。返り値: { value } はそのまま返す、{ recalc } は計算し直してから全体を返す、{} は全体を返す */
+function writeLocked_(action, p) {
+  var cfg = readSettings_(), players = readPlayers_(), matches = readMatches_();
+  var now = Date.now();
+  if (action.indexOf('admin') === 0) {
+    if (String(p.admin_key || '') !== String(cfg.admin_key) || String(cfg.admin_key) === '') throw new Error('運営パスワードが違います');
+    if (action === 'adminCheck') return { value: { ok: true } };
+    if (action === 'adminRecalc') { log_('adminRecalc', 'admin', ''); return { recalc: true, by: 'admin', strict: true }; }
+    if (action === 'adminSetting') {
+      var sk = String(p.key || '');
+      if (!ADMIN_SETTINGS.hasOwnProperty(sk)) throw new Error('この設定は変更できません: ' + sk);
+      var sv;
+      if (ADMIN_SETTINGS[sk] === 'bool') sv = p.value === true || String(p.value).toUpperCase() === 'TRUE';
+      else if (ADMIN_SETTINGS[sk] === 'count') {
+        // 試合数: 空欄は「予選の最低試合数と同じ」。それ以外は 0〜500 の整数
+        var rc = String(p.value === undefined || p.value === null ? '' : p.value).trim();
+        if (rc === '') sv = '';
+        else {
+          sv = Number(rc);
+          if (!/^\d+$/.test(rc) || sv > 500) throw new Error('試合数は 0〜500 の整数で入れてください');
+        }
+      } else {
+        // レート: 空欄は「固定レートから」。それ以外は 0〜5000 の整数
+        var raw = String(p.value === undefined || p.value === null ? '' : p.value).trim();
+        if (raw === '') sv = '';
+        else {
+          sv = Number(raw);
+          if (!/^-?\d+$/.test(raw) || sv < 0 || sv > 5000) throw new Error('レートは 0〜5000 の整数で入れてください');
+        }
+      }
+      setSetting_(sk, sv);
+      log_('adminSetting', 'admin', { key: sk, value: sv });
+      return {};
+    }
+    var m0 = findMatch_(matches, p.match_id);
+    setCells_(SHEET.matches, m0._row, { status: action === 'adminVoid' ? 'void' : (m0.winner ? 'done' : 'playing'), note: p.note || m0.note || '' });
+    log_(action, 'admin', { match_id: p.match_id, note: p.note || '' });
+    return { recalc: true, by: 'admin' };
+  }
+
+  // 記録者は選ばない。誰の端末から操作したかだけ、端末ごとのランダムな記号で記録する
+  var device = deviceLabel_(p.device);
+
+  if (action === 'start') {
+    var t1 = parseIds_(p.team1), t2 = parseIds_(p.team2);
+    var err = validateStart(t1, t2, players, matches, cfg, now);
+    if (err) throw new Error(err);
+    var id = 'M' + Utilities.formatDate(new Date(now), 'Asia/Tokyo', 'yyMMddHHmmss') + Math.floor(Math.random() * 90 + 10);
+    var scoring = p.scoring === 'throws' ? 'throws' : 'manual';
+    var row = { match_id: id, started_at: new Date(now), team1_ids: t1.join(','), team2_ids: t2.join(','), status: 'playing', started_by: device, scoring: scoring };
+    if (scoring === 'throws') {
+      if (!sheetExists_(SHEET.throws)) throw new Error('1投ごとの記録には throws シートが必要です。メニューの「鴨王戦 > 初期設定」をもう一度実行してください');
+      row.use_order = p.use_order || (t1.length === 1 && t2.length === 1) ? 'TRUE' : 'FALSE'; // 個人戦は投擲成績を必ず記録
+      row.first_team = Number(p.first_team) === 2 ? 2 : 1;
+      row.throws_json = '[]'; row.leg_orders = '[]'; row.rev = 0; row.scorer = device;
+    }
+    appendObj_(SHEET.matches, row);
+    schedAutoJoin_(t1.concat(t2), now, id, device); // 日程に登録していない人を、いまの時間に自動で追加（日程調整 設計書 16章）
+    log_('start', device, { match_id: id, team1: t1, team2: t2, scoring: scoring, use_order: row.use_order === 'TRUE', first_team: row.first_team || '' });
+    return {};
+  }
+
+  var m = findMatch_(matches, p.match_id);
+
+  if (action === 'cancel') {
+    if (m.status !== 'playing') throw new Error('試合中の試合だけ取り消せます');
+    setCells_(SHEET.matches, m._row, { status: 'void', note: '開始取り消し' });
+    schedAutoRemove_(m.match_id, device);
+    log_('cancel', device, { match_id: m.match_id });
+    return {};
+  }
+
+  if (action === 'result') {
+    var dl = toTime_(cfg.result_deadline);
+    if (!isNaN(dl) && now >= dl) throw new Error('結果入力の締切を過ぎています');
+    if (m.status !== 'playing') throw new Error('この試合はすでに結果が入力されています');
+    var e2 = validateResult(p.team1_legs, p.team2_legs);
+    if (e2) throw new Error(e2);
+    var winner = Number(p.team1_legs) === 2 ? 1 : 2;
+    setCells_(SHEET.matches, m._row, {
+      ended_at: new Date(now), team1_legs: Number(p.team1_legs), team2_legs: Number(p.team2_legs),
+      team1_score: p.team1_score === '' || p.team1_score === undefined ? '' : Number(p.team1_score),
+      team2_score: p.team2_score === '' || p.team2_score === undefined ? '' : Number(p.team2_score),
+      winner: winner, status: 'done', entered_by: device, scoring: 'manual'
+    });
+    log_('result', device, { match_id: m.match_id, legs: [p.team1_legs, p.team2_legs], score: [p.team1_score, p.team2_score] });
+    schedAutoOnEnd_(m, now, device);
+    return { recalc: true, by: device };
+  }
+  if (action === 'sync') {
+    if (m.status !== 'playing') throw new Error('この試合はすでに終わっています');
+    if (m.scoring !== 'throws') throw new Error('この試合は1投ごとの記録ではありません');
+    if (!p.takeover) {
+      if (m.scorer && m.scorer !== device) throw new Error('SCORER:別の端末が記録中です');
+      if (Number(p.base_rev) !== m.rev) throw new Error('REV:ほかの端末で記録が更新されています');
+    }
+    var list = (p.throws || []).map(function (t) {
+      var o = { kind: t.kind === 'foul' ? 'foul' : t.kind === 'miss' ? 'miss' : 'normal' };
+      if (o.kind !== 'normal') return o;
+      if (t.points !== undefined && t.points !== null && t.points !== '') o.points = Number(t.points);
+      else o.pins = (t.pins || []).map(Number);
+      return o;
+    });
+    var leg3 = Number(p.leg3_first) === 1 || Number(p.leg3_first) === 2 ? Number(p.leg3_first) : null;
+    var orders = (p.leg_orders || []).map(function (lo) { return lo ? [parseIds_(lo[0]), parseIds_(lo[1])] : null; });
+    var em = engineMatch_(m); em.leg3_first = leg3; em.leg_orders = orders;
+    var eo = validateLegOrders(orders, em.team1, em.team2);
+    if (eo) throw new Error(eo);
+    var st = molkkyReplay(em, list);
+    if (st.error) throw new Error(st.error);
+    var upd = { throws_json: JSON.stringify(list), leg_orders: JSON.stringify(orders), rev: m.rev + 1, scorer: device, leg3_first: leg3 || '' };
+    if (st.finished) {
+      var dl2 = toTime_(cfg.result_deadline);
+      if (!isNaN(dl2) && now >= dl2) throw new Error('結果入力の締切を過ぎています');
+      upd.ended_at = new Date(now);
+      upd.team1_legs = st.legsWon[0]; upd.team2_legs = st.legsWon[1];
+      upd.team1_score = st.totals[0]; upd.team2_score = st.totals[1];
+      upd.winner = st.winner; upd.status = 'done'; upd.entered_by = device;
+    }
+    setCells_(SHEET.matches, m._row, upd);
+    if (p.takeover && m.scorer && m.scorer !== device) log_('takeover', device, { match_id: m.match_id, from: m.scorer });
+    if (st.finished) {
+      var tsh = sheet_(SHEET.throws), seqInLeg = {};
+      var rows = st.log.map(function (r) {
+        seqInLeg[r.leg] = (seqInLeg[r.leg] || 0) + 1;
+        return [m.match_id, r.leg, seqInLeg[r.leg], r.team, r.player, r.kind, r.pins.join(','), r.points, r.score_after, r.miss_streak, r.event];
+      });
+      if (rows.length) tsh.getRange(tsh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+      log_('result', device, { match_id: m.match_id, legs: st.legsWon, score: st.totals, throws: rows.length });
+      schedAutoOnEnd_(m, now, device);
+      return { recalc: true, by: device };
+    }
+    // 試合の途中は、その試合の保存だけして短い返事を返す（ランキングなどは試合終了時と定期の読み込みで更新）
+    return { value: { light: true, match: { id: m.match_id, status: 'playing', rev: upd.rev, scorer: upd.scorer } } };
+  }
+  throw new Error('不明な操作です');
+}
+
+/**
+ * ランキングなどのシートを計算し直す（ロックの外から呼ぶ）。計算し直し同士は別のロックで1つずつ行う。
+ * 試合の記録はすでに保存済みなので、ここで失敗・混雑しても記録は失われない（次の計算し直しで反映される）
+ */
+function recalcSafe_(by, strict) { // strict: 運営の「再計算」ボタン。失敗・混雑をそのまま画面に伝える
+  var dl = null;
+  try { dl = LockService.getDocumentLock(); } catch (e) { dl = null; }
+  if (dl && !dl.tryLock(LOCK_WAIT_MS)) { log_('recalcSkipped', by, 'busy'); if (strict) throw new Error(BUSY_MSG); return; }
+  try { recalc(); } catch (e) { log_('recalcError', by, String(e && e.message ? e.message : e)); if (strict) throw e; }
+  finally { if (dl) dl.releaseLock(); }
 }
 
 function sheetExists_(name) { return !!ss_().getSheetByName(name); }
