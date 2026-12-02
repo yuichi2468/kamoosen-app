@@ -1536,25 +1536,27 @@ function openScore(id) {
 function closeScore() {
   var b = scoreView; scoreView = null; tab = b.tab; render(); window.scrollTo(0, b.y);
 }
+function logList() { return S.matches.filter(function (m) { return m.status === 'done' || m.status === 'void'; }); }
+// その日の試合のカード（閉じている日は開いたときに作る。全件を一度に作ると重いため）
+function logDayCards(k) { return logList().filter(function (m) { return dayKey(m.started_at) === k; }).map(function (m) { return histCard(m); }).join(''); }
 function viewLog() {
   var h = '<div class="card"><h2>対戦履歴</h2>';
-  var list = S.matches.filter(function (m) { return m.status === 'done' || m.status === 'void'; });
+  var list = logList();
   if (!list.length) h += '<p class="muted">まだ試合がありません</p>';
-  // 1日ごとに区切りを入れる（日本時間の日付。見出しに曜日と試合数）
-  list = list.slice(0, 200);
+  // 1日ごとに区切りを入れる（日本時間の日付。見出しに曜日と試合数）。件数の上限は設けず、大会の最初の日まで出す
   var cnt = {};
   list.forEach(function (m) { var k = dayKey(m.started_at); cnt[k] = (cnt[k] || 0) + 1; });
   // 日の見出しをタップで開閉。最初は一番新しい日だけ開く（開閉はこの画面を開いている間だけ覚える）
-  var prev = null;
+  var prev = null, open = false;
   list.forEach(function (m, i) {
     var k = dayKey(m.started_at);
     if (k !== prev) {
       if (prev !== null) h += '</details>';
-      var open = logOpen.hasOwnProperty(k) ? logOpen[k] : i === 0;
+      open = logOpen.hasOwnProperty(k) ? logOpen[k] : i === 0;
       h += '<details class="logdays" data-logday="' + esc(k) + '"' + (open ? ' open' : '') + '><summary class="logday"><b>' + esc(dayLabel(m.started_at)) + '</b><span class="muted">' + cnt[k] + '試合</span></summary>';
       prev = k;
     }
-    h += histCard(m);
+    if (open) h += histCard(m);
   });
   if (prev !== null) h += '</details>';
   return h + '</div>';
@@ -2285,7 +2287,11 @@ document.getElementById('reloadBtn').addEventListener('click', function () {
 document.getElementById('ruleBtn').addEventListener('click', function () { if (tab === 'sched') schLeave(); scoreView = null; tab = 'rule'; render(); window.scrollTo(0, 0); });
 document.getElementById('adminBtn').addEventListener('click', function () { if (tab === 'sched') schLeave(); scoreView = null; tab = 'admin'; render(); window.scrollTo(0, 0); });
 document.getElementById('tabs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { scoreView = null; teamPick = null; cancelArm = null; closeWatch(); if (tab === 'sched' && b.dataset.tab !== 'sched') schLeave(); if (tab !== 'sched' && b.dataset.tab === 'sched') schEnter(); schOpen = schForm = schBulk = null; tab = b.dataset.tab; render(); } });
-document.getElementById('main').addEventListener('toggle', function (e) { var d = e.target.dataset && e.target.dataset.logday; if (d) logOpen[d] = e.target.open; }, true);
+document.getElementById('main').addEventListener('toggle', function (e) {
+  var d = e.target.dataset && e.target.dataset.logday; if (!d) return;
+  logOpen[d] = e.target.open;
+  if (e.target.open && !e.target.querySelector('.hm')) e.target.insertAdjacentHTML('beforeend', logDayCards(d)); // 閉じていた日を開いたら、その日の試合をここで作る
+}, true);
 document.getElementById('main').addEventListener('toggle', function (e) { var k = e.target.dataset && e.target.dataset.sec; if (k) store('kamo_sec_' + k, e.target.open ? '1' : '0'); }, true);
 // 絞り込み: 入力欄は描き直さず、リスト（選択肢）だけを入れ替える。
 // 画面全体を描き直すと入力欄が作り直され、日本語の変換中の文字が消えたり、スマホのキーボードが閉じたりするため
