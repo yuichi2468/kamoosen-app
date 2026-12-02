@@ -436,7 +436,7 @@ console.log('■ 特別賞');
   t('カモネギ賞: 格上に挑んで負けた最大レート差（チームは平均）', () => eq(get('kamonegi'), [[1, 'p2', 59], [2, 'p4', 42.5]]));
   t('連勝王: 開始順の最長連勝。無効試合は数えない', () => eq(get('streak'), [[1, 'p1', 3], [2, 'p3', 2], [3, 'p4', 1]]));
   t('暫定の印: 最低条件 未達の人だけ provisional', () => eq(aw.awards.find(a => a.key === 'mvp').entries.map(e => e.provisional), [false, false, true]));
-  t('MVP賞: 最低条件を満たした人の勝率（王者は対象外）', () => eq(get('mvp'), [[1, 'p1', 75], [2, 'p2', 0], [3, 'p3', 100]])); // 最低条件を満たした人が先、未達の人は暫定として続く
+  t('MVP賞: 最低条件を満たした人の勝率', () => eq(get('mvp'), [[1, 'p1', 75], [2, 'p2', 0], [3, 'p3', 100]])); // 最低条件を満たした人が先、未達の人は暫定として続く（王者は1試合で未達）
   t('平均得点王: 得点のある試合だけで 1セットあたり', () => eq(get('avgscore'), [[1, 'p1', 45], [2, 'p2', 17.5], [3, 'p3', 50]])); // p1: 450点/10セット、p2: 70点/4セット
   t('ルーキー賞: 1回生を、最低条件を満たした人から順位順に', () => eq(get('rookie').map(x => x[1]), ['p2', 'p4']));
   t('ジェットコースター賞: 最高と最低の差', () => eq(get('coaster')[0], [1, 'p1', 86]));
@@ -453,6 +453,33 @@ console.log('■ 特別賞');
   });
 }
 
+console.log('■ 特別賞: 王者も対象（レートの賞は参考レート）');
+{
+  const pl = ['A', 'p1', 'p2', 'p3'].map(id => ({ player_id: id, name: id.toUpperCase(), initial_rating: '', fixed_rating: id === 'A' ? 1800 : '', active: true, rookie: '' }));
+  let n = 0;
+  const M = (t1, t2, w) => ({ match_id: 'k' + (++n), started_at: 1000 + n, team1_ids: t1, team2_ids: t2, team1_legs: w === 1 ? 2 : 0, team2_legs: w === 1 ? 0 : 2, team1_score: '', team2_score: '', winner: w, status: 'done', scoring: 'manual' });
+  // 参考レートの開始値 1400。A(参考1400) が p1(1500) に勝つ → 差100。p1 の側では王者との試合なので数えない
+  const ms = [M('A', 'p1', 1), M('A,p2', 'p1,p3', 1), M('p2', 'p3', 1)];
+  const c = Object.assign({}, cfg, { min_matches: 1, min_team_matches: 0, virtual_initial_rating: 1400 });
+  const run = cc => { const r = G.computeRatings(pl, ms, cc); const aw = G.computeAwards(pl, ms, r, G.buildRanking(pl, r, {}, cc), cc); return { r, get: k => aw.awards.find(a => a.key === k).entries.map(e => [e.rank, e.player_id, e.value]) }; };
+  const { r, get } = run(c);
+  t('MVP賞・連勝王に王者が入る', () => { eq(get('mvp')[0], [1, 'A', 100]); eq(get('streak')[0], [1, 'A', 2]); });
+  t('ジャイキリ賞: 王者本人は参考レートで数える（ほかの人の王者との試合は数えない）', () => {
+    eq(get('giantkill').map(x => x[1]), ['A']);
+    eq(get('giantkill')[0][2], 100);
+  });
+  t('ジェットコースター賞: 王者は参考レートの推移', () => {
+    const h = r.virtualHistory.A, vals = [1400].concat(h.map(x => x.rating));
+    eq(get('coaster').find(x => x[1] === 'A')[2], Math.max(...vals) - Math.min(...vals));
+  });
+  t('参考レートを隠す設定では、王者はレートの賞の対象外（ほかの賞は対象）', () => {
+    const g2 = run(Object.assign({}, c, { virtual_rating_visible: false })).get;
+    eq(g2('giantkill').some(x => x[1] === 'A'), false);
+    eq(g2('coaster').some(x => x[1] === 'A'), false);
+    eq(g2('mvp')[0][1], 'A');
+  });
+}
+
 console.log('■ 社交王・開拓王・追加ボーナス・個人戦の成績');
 {
   const pl = ['A', 'p1', 'p2', 'p3', 'p4', 'p5'].map(id => ({ player_id: id, name: id.toUpperCase(), initial_rating: '', fixed_rating: id === 'A' ? 1800 : '', active: true, rookie: '' }));
@@ -464,7 +491,7 @@ console.log('■ 社交王・開拓王・追加ボーナス・個人戦の成績
   const res = G.computeRatings(pl, ms, c);
   const aw = G.computeAwards(pl, ms, res, G.buildRanking(pl, res, {}, c), c);
   const get = k => aw.awards.find(a => a.key === k).entries.map(e => [e.rank, e.player_id, e.value]);
-  t('社交王: 王者は対象外、3位まで同順位で並ぶ', () => { assert(!get('social').some(x => x[1] === 'A')); assert(get('social').every(x => x[0] === 1)); });
+  t('社交王: 3位まで同順位で並ぶ（王者は組んだ人数1で圏外）', () => { assert(!get('social').some(x => x[1] === 'A')); assert(get('social').every(x => x[0] === 1)); });
   t('社交王の人数（同じ人は1人、王者と組んでも数える）', () => { const m = Object.fromEntries(aw.awards.find(a => a.key === 'social').entries.map(e => [e.player_id, e.value])); eq([m.p1, m.p2, m.p3], [2, 2, 2]); });
   t('開拓王: 個人戦の相手の人数（無効試合は除く、王者も数える）', () => eq(get('pioneer')[0], [1, 'p1', 3]));
   const ex = G.computeExtraBonus(pl, ms, res, c, 4000);

@@ -328,12 +328,12 @@ function buildRanking(players, result, bonusMap, cfg) {
  * --------------------------------------------------------------------- */
 var AWARD_DEFS = [
   { key: 'mvp', name: 'MVP賞', desc: '勝率が最も高い人（最低条件を満たした人が対象。未達の人は暫定）' },
-  { key: 'giantkill', name: 'ジャイキリ賞', desc: '格上に勝った試合の最大レート差（王者との試合は除く）' },
-  { key: 'kamonegi', name: 'カモネギ賞', desc: '格上に挑んで負けた試合の最大レート差（王者との試合は除く）' },
+  { key: 'giantkill', name: 'ジャイキリ賞', desc: '格上に勝った試合の最大レート差（王者との試合は除く。王者本人は参考レートで数える）' },
+  { key: 'kamonegi', name: 'カモネギ賞', desc: '格上に挑んで負けた試合の最大レート差（王者との試合は除く。王者本人は参考レートで数える）' },
   { key: 'avgscore', name: '平均得点王', desc: '1セットあたりの平均得点（最低条件を満たした人が対象。未達の人は暫定）' },
   { key: 'streak', name: '連勝王', desc: '最長連勝数' },
   { key: 'rookie', name: 'ルーキー賞', desc: '1回生の中で予選順位が最も高い人' },
-  { key: 'coaster', name: 'ジェットコースター賞', desc: '予選中の最高レートと最低レートの差' },
+  { key: 'coaster', name: 'ジェットコースター賞', desc: '予選中の最高レートと最低レートの差（王者は参考レート）' },
   { key: 'social', name: '社交王', desc: 'チーム戦で組んだ人数（同じ人は1人と数える）' },
   { key: 'pioneer', name: '開拓王', desc: '個人戦で戦った相手の人数（同じ相手は1人と数える）' }
 ];
@@ -648,7 +648,10 @@ function shortDate_(t) {
 }
 
 /**
- * 特別賞を計算する。王者（レート固定の人）と参加中でない人は受賞の対象外。
+ * 特別賞を計算する。参加中でない人は受賞の対象外。王者（レート固定の人）も対象で、
+ * レートを使う賞（ジャイキリ賞・カモネギ賞・ジェットコースター賞）では王者は参考レートで数える
+ * （参考レートを隠す設定のときは、王者はこの3つの賞の対象外）。
+ * ほかの人のジャイキリ賞・カモネギ賞では、これまでどおり王者がいる試合は数えない。
  * 戻り値: { awards: [{key, name, desc, entries: [{rank, player_id, name, value, detail}]}], memorial: {step, entries: [{n, match_id, at, ids, names}]} }
  */
 function computeAwards(players, matches, res, ranking, cfg) {
@@ -658,8 +661,17 @@ function computeAwards(players, matches, res, ranking, cfg) {
   players.forEach(function (p) {
     var id = String(p.player_id);
     name[id] = String(p.name);
-    target[id] = res.fixed[id] === undefined && p.active !== false;
+    target[id] = p.active !== false;
     rookie[id] = isRookie_(p);
+  });
+  var isFixed = function (id) { return res.fixed[id] !== undefined; };
+  var showV = virtualVisible_(cfg);
+  var vHist = res.virtualHistory || {};
+  // 王者の各試合の前の参考レート（match_id → レート）
+  var vBefore = {};
+  Object.keys(vHist).forEach(function (id) {
+    var mp = vBefore[id] = {};
+    vHist[id].forEach(function (x) { mp[x.match_id] = x.rating - x.delta; });
   });
   var names = function (ids) { return ids.map(function (id) { return name[id] || id; }).join('・'); };
   var done = matches.filter(function (m) { return m.status === 'done' && (m.winner == 1 || m.winner == 2) && res.deltas[m.match_id] && !res.deltas[m.match_id].error; });
@@ -673,19 +685,26 @@ function computeAwards(players, matches, res, ranking, cfg) {
   done.forEach(function (m, idx) {
     var t1 = parseIds_(m.team1_ids), t2 = parseIds_(m.team2_ids), w = Number(m.winner), d = res.deltas[m.match_id];
     var l1 = num_(m.team1_legs, 0), l2 = num_(m.team2_legs, 0);
-    var hasFixed = t1.concat(t2).some(function (id) { return res.fixed[id] !== undefined; });
+    var hasFixed = t1.concat(t2).some(isFixed);
     var at = toTime_(m.started_at);
     // セットごとの得点（1投ごとの記録はセット終了時の得点、結果入力は得点合計 ÷ セット数）
     var setPts = setPoints_(m);
     [[t1, 1, d.avg1, d.avg2, t2, l1, l2], [t2, 2, d.avg2, d.avg1, t1, l2, l1]].forEach(function (x) {
       var team = x[0], side = x[1], own = x[2], opp = x[3], won = w === side;
-      var info = { match_id: m.match_id, at: at, vs: names(x[4]), legs: x[5] + '-' + x[6], own: Math.round(own * 10) / 10, opp: Math.round(opp * 10) / 10, team: team.length > 1 || x[4].length > 1 };
+      var mkInfo = function (o) { return { match_id: m.match_id, at: at, vs: names(x[4]), legs: x[5] + '-' + x[6], own: Math.round(o * 10) / 10, opp: Math.round(opp * 10) / 10, team: team.length > 1 || x[4].length > 1 }; };
       team.forEach(function (id) {
         var a = acc[id];
         if (!a) return;
         if (won) { a.cur++; if (a.cur > a.best) a.best = a.cur; } else a.cur = 0;
-        if (!hasFixed && own < opp) {
-          var diff = Math.round((opp - own) * 10) / 10;
+        // レート差の賞: ふつうの人は王者がいない試合だけ。王者本人は、相手に王者がいない試合を参考レートで数える
+        var o = null;
+        if (!hasFixed) o = own;
+        else if (isFixed(id) && showV && !x[4].some(isFixed) && vBefore[id] && vBefore[id][m.match_id] !== undefined) {
+          // 1人のチームなら試合前の参考レート。組んだチームは公式の計算でもすでに参考レートで平均を出している
+          o = team.length > 1 ? own : vBefore[id][m.match_id];
+        }
+        if (o !== null && o < opp) {
+          var diff = Math.round((opp - o) * 10) / 10, info = mkInfo(o);
           if (won && (!a.gk || diff > a.gk.value)) a.gk = { value: diff, info: info };
           if (!won && (!a.kn || diff > a.kn.value)) a.kn = { value: diff, info: info };
         }
@@ -728,8 +747,10 @@ function computeAwards(players, matches, res, ranking, cfg) {
     return entry(id, rk[id].rank, rk[id].eligible ? '' : '暫定（最低条件 未達）', { eligible: rk[id].eligible });
   }), function (a, b) { return (Number(b.eligible) - Number(a.eligible)) || (a.value - b.value); },
       function (a, b) { return a.eligible === b.eligible && a.value === b.value; });
-  out.coaster = topRanks_(ids.filter(function (id) { return (res.history[id] || []).length; }).map(function (id) {
-    var h = res.history[id], first = h[0].rating - h[0].delta, hi = first, lo = first;
+  // 王者は参考レートの推移で数える（参考レートを隠しているときは対象外）
+  var rateHist = function (id) { return isFixed(id) ? (showV ? vHist[id] || [] : []) : res.history[id] || []; };
+  out.coaster = topRanks_(ids.filter(function (id) { return rateHist(id).length; }).map(function (id) {
+    var h = rateHist(id), first = h[0].rating - h[0].delta, hi = first, lo = first;
     h.forEach(function (x) { if (x.rating > hi) hi = x.rating; if (x.rating < lo) lo = x.rating; });
     return entry(id, hi - lo, '最高' + hi + '・最低' + lo);
   }).filter(function (e) { return e.value > 0; }), desc, sameV);
