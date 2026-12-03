@@ -109,20 +109,13 @@ a { color: var(--accent); text-decoration: none; font-weight: 600; }
 .sttable td small { display: block; font-size: 10px; color: var(--muted); line-height: 1.1; }
 .sttable td.na { color: var(--muted); }
 /* 各列の上位3人（1〜3位の色分け 設計書）: 金・銀・銅の淡い色。文字の色は変えない */
-:root { --top1: #fbefc4; --top2: #e8ecf1; --top3: #f7e3d2; --top1-d: #d9a520; --top2-d: #9aa3ad; --top3-d: #c27a44; }
+:root { --top1: #fbefc4; --top2: #e8ecf1; --top3: #f7e3d2; }
 .stlegend { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; font-size: 11px; color: var(--muted); }
 .stlegend .sttop { padding: 1px 6px; border-radius: 4px; color: var(--ink); }
 .stlegend .sttop:last-of-type { margin-right: 4px; }
 .sttop.top1 { background: var(--top1); } .sttop.top2 { background: var(--top2); } .sttop.top3 { background: var(--top3); }
-.lgdot .sttop { background: none !important; padding: 0 4px 0 0; } .lgdot .sttop::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 3px; vertical-align: 1px; }
-.lgdot .top1::before { background: var(--top1-d); } .lgdot .top2::before { background: var(--top2-d); } .lgdot .top3::before { background: var(--top3-d); }
-.lgbadge .sttop { border-radius: 999px; } .lgbadge .top1 { background: #f3d77e; } .lgbadge .top2 { background: #d6dce3; } .lgbadge .top3 { background: #ebc19c; }
-.sttable.tpbg td.top1 { background: var(--top1); } .sttable.tpbg td.top2 { background: var(--top2); } .sttable.tpbg td.top3 { background: var(--top3); }
-.sttable.tpbg td.top1 { font-weight: 700; }
-.sttable.tpdot td[class*=top] .stv::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 3px; vertical-align: 2px; }
-.sttable.tpdot td.top1 .stv::before { background: var(--top1-d); } .sttable.tpdot td.top2 .stv::before { background: var(--top2-d); } .sttable.tpdot td.top3 .stv::before { background: var(--top3-d); }
-.sttable.tpbadge td[class*=top] .stv { padding: 1px 5px; border-radius: 999px; }
-.sttable.tpbadge td.top1 .stv { background: #f3d77e; } .sttable.tpbadge td.top2 .stv { background: #d6dce3; } .sttable.tpbadge td.top3 .stv { background: #ebc19c; }
+.sttable td.top1 { background: var(--top1); } .sttable td.top2 { background: var(--top2); } .sttable td.top3 { background: var(--top3); }
+.sttable td.top1 { font-weight: 700; }
 .sttable tr.stfx td { background: var(--bg); }
 /* 見出しは下にスクロールしても上に残す（画面上のタブの下） */
 .sttable:not(.wide) thead th { position: sticky; top: var(--navh, 48px); background: var(--card); z-index: 2; box-shadow: inset 0 -1px 0 var(--line); }
@@ -848,7 +841,7 @@ function statsRows() {
     var avgv = function (v, sub, n0) { if (v === null || v === undefined) return null; var x = val(v, String(v), sub); x.n = n0; return x; };
     var withN = function (x, n0) { if (x) x.n = n0; return x; };
     var plus = function (v) { return v === null || v === undefined ? null : val(v, '+' + v); };
-    return { id: id, name: p.name, order: order, fixed: !!p.fixed, inactive: !p.active, rankLabel: r ? (r.eligible ? '' : '暫') + r.rank : p.fixed ? '王者' : '-',
+    return { id: id, name: p.name, order: order, fixed: !!p.fixed, inactive: !p.active, elig: (p.stats ? p.stats.matches : pf.matches) >= minM && (p.stats ? p.stats.team_matches : pf.t_n) >= minT, rankLabel: r ? (r.eligible ? '' : '暫') + r.rank : p.fixed ? '王者' : '-',
       met: p.fixed || (st.matches >= minM && st.team_matches >= minT), c: {
       matches: val(pf.matches), wins: val(pf.wins), losses: val(pf.losses), wr: pct(pf.wins, pf.matches),
       best: val(pf.best, String(pf.best), pf.cur ? '今' + pf.cur : ''),
@@ -888,22 +881,17 @@ var STATS_HEAD = { matches: '試合', wins: '勝', losses: '敗', wr: '勝率', 
 // 各列の上位3人の目印（全員のスタッツ 1〜3位の色分け 設計書）。
 // 向き: 1 = 大きいほど上位、-1 = 小さいほど上位、0 = 色を付けない（どちらが良いと言えない列）
 var STATS_TOPDIR = { losses: 0, l12: 0, l02: 0, busts: 0, start: 0, low: 0, gap: 0, rookie: 0, fturn: -1 };
-var STTOP_STYLE = 'bg'; // モック用: bg（淡い背景）/ dot（小さな丸）/ badge（数字を丸で囲む）
 // 戻り値: { 列キー: { 選手ID: 1|2|3 } }
 function statsTop(rows, cols) {
-  var minM = n(S.settings.min_matches, 15), out = {};
+  var out = {};
   cols.forEach(function (c) {
     var dir = STATS_TOPDIR[c] === undefined ? 1 : STATS_TOPDIR[c], m = out[c] = {};
     if (!dir) return;
     // 対象: 参加中の人。王者は公式のレート・合計の列だけ外す（固定値・参考値のため）
     var cand = rows.filter(function (r) { return !r.inactive && r.c[c] && !(r.fixed && (c === 'rating' || c === 'total' || c === 'bonus')); });
-    var isRate = cand.some(function (r) { return r.c[c].n !== undefined; });
-    if (isRate) {
-      // 率・平均の列: 分母（試合数・投擲数など）が、いちばん多い人の半分以上の人だけ。勝率は最低試合数を満たしていれば対象
-      var maxN = Math.max.apply(null, [0].concat(cand.map(function (r) { return r.c[c].n || 0; }))), th = maxN / 2;
-      if (c === 'wr') th = Math.min(th, minM);
-      cand = cand.filter(function (r) { return (r.c[c].n || 0) >= th && r.c[c].n > 0; });
-    } else if (dir > 0) cand = cand.filter(function (r) { return r.c[c].v > 0; }); // 0回・マイナスは目印にしない
+    // 率・平均の列（分母のある列）: 最低条件（最低試合数・最低チーム戦数）を満たした人だけ
+    if (cand.some(function (r) { return r.c[c].n !== undefined; })) cand = cand.filter(function (r) { return r.elig; });
+    else if (dir > 0) cand = cand.filter(function (r) { return r.c[c].v > 0; }); // 0回・マイナスは目印にしない
     cand.sort(function (a, b) { return (b.c[c].v - a.c[c].v) * dir; });
     // 同じ値は同じ順位（1位が2人なら次は3位）。同じ値が4人以上並ぶ順位は目印にならないので色を付けない
     var i = 0;
@@ -930,15 +918,15 @@ function viewStatsAll() {
   });
   var mark = function (key) { return statsSort.key === key ? (statsSort.desc ? '▼' : '▲') : ''; };
   var h = '<div class="card"><h2>全体成績</h2><div class="stview">' + STATS_VIEWS.map(function (v) { return '<button data-stview="' + v.key + '" class="' + (v.key === V.key ? 'on' : '') + '">' + v.label + '</button>'; }).join('') + '</div>' +
-    '<p class="stlegend lg' + STTOP_STYLE + '"><span class="sttop top1">1位</span><span class="sttop top2">2位</span><span class="sttop top3">3位</span>各項目の上位3人</p>' +
-    (V.wide ? '<div class="stwide"><table class="sttable tp' + STTOP_STYLE + ' wide"><thead><tr class="stgrp"><th class="strk"></th><th class="stnm"></th>' + V.groups.map(function (g) { return '<th colspan="' + g[1].length + '"><span>' + g[0] + '</span></th>'; }).join('') + '</tr>' : '<table class="sttable tp' + STTOP_STYLE + '"><thead>') +
+    '<p class="stlegend"><span class="sttop top1">1位</span><span class="sttop top2">2位</span><span class="sttop top3">3位</span>各項目の上位3人</p>' +
+    (V.wide ? '<div class="stwide"><table class="sttable wide"><thead><tr class="stgrp"><th class="strk"></th><th class="stnm"></th>' + V.groups.map(function (g) { return '<th colspan="' + g[1].length + '"><span>' + g[0] + '</span></th>'; }).join('') + '</tr>' : '<table class="sttable"><thead>') +
     '<tr class="sthd"><th data-stsort="rank" class="strk' + (k === 'rank' ? ' on' : '') + '">順位' + mark('rank') + '</th><th class="stnm">名前</th>' +
     V.cols.map(function (c) { return '<th class="num' + (k === c ? ' on' : '') + '" data-stsort="' + c + '">' + STATS_HEAD[c] + mark(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
   rows.forEach(function (r) {
     h += '<tr class="' + (r.fixed ? 'stfx' : '') + '"><td class="strk">' + r.rankLabel + '</td><td class="stnm"><a href="#" data-me="' + esc(r.id) + '">' + esc(r.name) + '</a></td>' +
-      V.cols.map(function (c) { var x = r.c[c], t = top[c][r.id]; return x ? '<td class="num' + (t ? ' top' + t : '') + '"><span class="stv">' + x.t + '</span>' + (x.sub ? '<small>' + x.sub + '</small>' : '') + '</td>' : '<td class="num na">-</td>'; }).join('') + '</tr>';
+      V.cols.map(function (c) { var x = r.c[c], t = top[c][r.id]; return x ? '<td class="num' + (t ? ' top' + t : '') + '">' + x.t + (x.sub ? '<small>' + x.sub + '</small>' : '') + '</td>' : '<td class="num na">-</td>'; }).join('') + '</tr>';
   });
-  h += '</tbody></table>' + (V.wide ? '</div>' : '') + '<p class="muted" style="margin:10px 0 0">見出しを押すと並べ替えます（もう一度押すと逆順）。名前を押すと個人ページを開きます。順位はランキングの順位で、「暫」は最低条件をまだ満たしていない人です。' + V.note + '「-」は記録がない項目です。</p></div>';
+  h += '</tbody></table>' + (V.wide ? '</div>' : '') + '<p class="muted" style="margin:10px 0 0">見出しを押すと並べ替えます（もう一度押すと逆順）。名前を押すと個人ページを開きます。順位はランキングの順位で、「暫」は最低条件をまだ満たしていない人です。' + V.note + '「-」は記録がない項目です。色は各項目の上位3人です（率と平均は最低条件を満たした人の中での順位。同じ値が4人以上並ぶ順位には付けません）。</p></div>';
   return h;
 }
 function myAwards(id) {
