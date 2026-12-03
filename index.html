@@ -108,6 +108,14 @@ a { color: var(--accent); text-decoration: none; font-weight: 600; }
 .sttable td.stnm { max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; }
 .sttable td small { display: block; font-size: 10px; color: var(--muted); line-height: 1.1; }
 .sttable td.na { color: var(--muted); }
+/* 各列の上位3人（1〜3位の色分け 設計書）: 金・銀・銅の淡い色。文字の色は変えない */
+:root { --top1: #fbefc4; --top2: #e8ecf1; --top3: #f7e3d2; }
+.stlegend { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; font-size: 11px; color: var(--muted); }
+.stlegend .sttop { padding: 1px 6px; border-radius: 4px; color: var(--ink); }
+.stlegend .sttop:last-of-type { margin-right: 4px; }
+.sttop.top1 { background: var(--top1); } .sttop.top2 { background: var(--top2); } .sttop.top3 { background: var(--top3); }
+.sttable td.top1 { background: var(--top1); } .sttable td.top2 { background: var(--top2); } .sttable td.top3 { background: var(--top3); }
+.sttable td.top1 { font-weight: 700; }
 .sttable tr.stfx td { background: var(--bg); }
 /* 見出しは下にスクロールしても上に残す（画面上のタブの下） */
 .sttable:not(.wide) thead th { position: sticky; top: var(--navh, 48px); background: var(--card); z-index: 2; box-shadow: inset 0 -1px 0 var(--line); }
@@ -822,7 +830,7 @@ var STATS_VIEWS = [
 STATS_VIEWS.forEach(function (v) { if (v.groups) v.cols = [].concat.apply([], v.groups.map(function (g) { return g[1]; })); });
 function statsRows() {
   var s = S.settings, minM = n(s.min_matches, 15), minT = n(s.min_team_matches, 5), rows = [];
-  var pct = function (w, n0) { return n0 ? { v: w / n0, t: (Math.round(w / n0 * 1000) / 10) + '%', sub: w + '/' + n0 } : null; };
+  var pct = function (w, n0) { return n0 ? { v: w / n0, t: (Math.round(w / n0 * 1000) / 10) + '%', sub: w + '/' + n0, n: n0 } : null; };
   var val = function (v, t, sub) { return v === null || v === undefined || v === '' ? null : { v: Number(v), t: t === undefined ? String(v) : t, sub: sub }; };
   var mk = function (p, r, order) {
     var id = p.id, pf = (S.profiles && S.profiles[id]) || { s_w: 0, s_n: 0, t_w: 0, t_n: 0, wins: 0, losses: 0, matches: 0, avg: null, sets: 0, best: 0, cur: 0, w20: 0, w21: 0, l12: 0, l02: 0 };
@@ -830,30 +838,31 @@ function statsRows() {
     var start = hist.length ? hist[0].rating - hist[0].delta : p.rating, high = Math.max.apply(null, [start].concat(hist.map(function (x) { return x.rating; })));
     var st = p.stats || { matches: 0, team_matches: 0 }, eb = S.extra_bonus && S.extra_bonus[id], vt = p.fixed && p.virtual_total;
     var low = Math.min.apply(null, [start].concat(hist.map(function (x) { return x.rating; })));
-    var avgv = function (v, sub) { return v === null || v === undefined ? null : val(v, String(v), sub); };
+    var avgv = function (v, sub, n0) { if (v === null || v === undefined) return null; var x = val(v, String(v), sub); x.n = n0; return x; };
+    var withN = function (x, n0) { if (x) x.n = n0; return x; };
     var plus = function (v) { return v === null || v === undefined ? null : val(v, '+' + v); };
-    return { id: id, name: p.name, order: order, fixed: !!p.fixed, rankLabel: r ? (r.eligible ? '' : '暫') + r.rank : p.fixed ? '王者' : '-',
+    return { id: id, name: p.name, order: order, fixed: !!p.fixed, inactive: !p.active, elig: (p.stats ? p.stats.matches : pf.matches) >= minM && (p.stats ? p.stats.team_matches : pf.t_n) >= minT, rankLabel: r ? (r.eligible ? '' : '暫') + r.rank : p.fixed ? '王者' : '-',
       met: p.fixed || (st.matches >= minM && st.team_matches >= minT), c: {
       matches: val(pf.matches), wins: val(pf.wins), losses: val(pf.losses), wr: pct(pf.wins, pf.matches),
       best: val(pf.best, String(pf.best), pf.cur ? '今' + pf.cur : ''),
       s_n: val(pf.s_n), s_wr: pct(pf.s_w, pf.s_n), t_n: val(pf.t_n), t_wr: pct(pf.t_w, pf.t_n),
-      avg: pf.avg === null ? null : val(pf.avg, String(pf.avg), pf.sets + 'セット'),
+      avg: pf.avg === null ? null : withN(val(pf.avg, String(pf.avg), pf.sets + 'セット'), pf.sets),
       rating: val(p.rating, String(p.rating), p.fixed ? '固定' : ''), bonus: r ? val(r.bonus, (r.bonus > 0 ? '+' : '') + r.bonus) : null,
       total: r ? val(r.total) : p.fixed && p.virtual_total ? val(p.virtual_total.total, String(p.virtual_total.total), '参考') : null,
       delta: p.fixed ? null : val(p.rating - start, (p.rating - start > 0 ? '+' : p.rating - start < 0 ? '−' : '±') + Math.abs(p.rating - start)),
       high: p.fixed ? null : val(high),
       w20: val(pf.w20), w21: val(pf.w21), l12: val(pf.l12), l02: val(pf.l02),
       first: ss1 && ss1.first_sets ? pct(ss1.first_won, ss1.first_sets) : null,
-      hit: ts && ts.throws ? val(ts.hit_rate, ts.hit_rate + '%', (ts.hits !== undefined ? ts.hits : ts.throws - ts.misses) + '/' + ts.throws) : null,
+      hit: ts && ts.throws ? withN(val(ts.hit_rate, ts.hit_rate + '%', (ts.hits !== undefined ? ts.hits : ts.throws - ts.misses) + '/' + ts.throws), ts.throws) : null,
       throws: ts && ts.throws ? val(ts.throws) : null, fin: ts && ts.throws ? val(ts.wins) : null,
-      s_hit: ss1 && ss1.throws ? val(ss1.hit_rate, ss1.hit_rate + '%', ss1.hits + '/' + ss1.throws) : null,
-      brk: ss1 && ss1.break_avg !== null && ss1.break_avg !== undefined ? val(ss1.break_avg, String(ss1.break_avg), ss1.break_sets + 'セット') : null,
+      s_hit: ss1 && ss1.throws ? withN(val(ss1.hit_rate, ss1.hit_rate + '%', ss1.hits + '/' + ss1.throws), ss1.throws) : null,
+      brk: ss1 && ss1.break_avg !== null && ss1.break_avg !== undefined ? withN(val(ss1.break_avg, String(ss1.break_avg), ss1.break_sets + 'セット'), ss1.break_sets) : null,
       gap: r && cut !== null ? val(r.total - cut, r.total - cut > 0 ? '+' + (r.total - cut) : r.total - cut < 0 ? '−' + (cut - r.total) : '±0') : null,
       s_w: val(pf.s_w), t_w: val(pf.t_w), cur: pf.cur ? val(pf.cur) : null,
       start: p.fixed ? null : val(start), low: p.fixed ? null : val(low),
       eb_w: eb ? plus(eb.wins_pt) : null, partners: eb ? val(eb.partners, eb.partners + '人') : null, eb_p: eb ? plus(eb.partners_pt) : null,
       opponents: eb ? val(eb.opponents, eb.opponents + '人') : null, eb_o: eb ? plus(eb.opponents_pt) : null, rookie: eb && eb.rookie ? plus(eb.rookie_pt) : null,
-      fturn: ss1 ? avgv(ss1.finish_turns_avg, ss1.finish_sets + 'セット') : null, lose: ss1 ? avgv(ss1.lose_avg, ss1.lose_sets + 'セット') : null,
+      fturn: ss1 ? avgv(ss1.finish_turns_avg, ss1.finish_sets + 'セット', ss1.finish_sets) : null, lose: ss1 ? avgv(ss1.lose_avg, ss1.lose_sets + 'セット', ss1.lose_sets) : null,
       second: ss1 && ss1.second_sets ? pct(ss1.second_won, ss1.second_sets) : null, busts: ts && ts.throws ? val(isFinite(Number(ts.busts)) ? Number(ts.busts) || 0 : null) : null } };
   };
   var seen = {};
@@ -869,11 +878,38 @@ var STATS_HEAD = { matches: '試合', wins: '勝', losses: '敗', wr: '勝率', 
   gap: '8位<br>との差', s_w: '個人戦<br>勝利', t_w: 'チーム戦<br>勝利', cur: '現在の<br>連勝', start: '開始', low: '最低',
   eb_w: '勝利数<br>ボーナス', partners: '組んだ<br>人数', eb_p: '組んだ人数<br>ボーナス', opponents: '戦った<br>相手', eb_o: '戦った相手<br>ボーナス', rookie: 'ハンデ',
   fturn: '平均上がり<br>ターン数', lose: '上がれず<br>平均得点', second: '後攻<br>取得率', busts: 'バースト' };
+// 各列の上位3人の目印（全員のスタッツ 1〜3位の色分け 設計書）。
+// 向き: 1 = 大きいほど上位、-1 = 小さいほど上位、0 = 色を付けない（どちらが良いと言えない列）
+var STATS_TOPDIR = { losses: 0, l12: 0, l02: 0, busts: 0, start: 0, low: 0, gap: 0, rookie: 0, fturn: -1 };
+// 戻り値: { 列キー: { 選手ID: 1|2|3 } }
+function statsTop(rows, cols) {
+  var out = {};
+  cols.forEach(function (c) {
+    var dir = STATS_TOPDIR[c] === undefined ? 1 : STATS_TOPDIR[c], m = out[c] = {};
+    if (!dir) return;
+    // 対象: 参加中の人。王者は公式のレート・合計の列だけ外す（固定値・参考値のため）
+    var cand = rows.filter(function (r) { return !r.inactive && r.c[c] && !(r.fixed && (c === 'rating' || c === 'total' || c === 'bonus')); });
+    // 率・平均の列（分母のある列）: 最低条件（最低試合数・最低チーム戦数）を満たした人だけ
+    if (cand.some(function (r) { return r.c[c].n !== undefined; })) cand = cand.filter(function (r) { return r.elig; });
+    else if (dir > 0) cand = cand.filter(function (r) { return r.c[c].v > 0; }); // 0回・マイナスは目印にしない
+    cand.sort(function (a, b) { return (b.c[c].v - a.c[c].v) * dir; });
+    // 同じ値は同じ順位（1位が2人なら次は3位）。同じ値が4人以上並ぶ順位は目印にならないので色を付けない
+    var i = 0;
+    while (i < cand.length) {
+      var j = i; while (j < cand.length && cand[j].c[c].v === cand[i].c[c].v) j++;
+      var rank = i + 1;
+      if (rank > 3) break;
+      if (j - i <= 3) for (var k = i; k < j; k++) m[cand[k].id] = rank;
+      i = j;
+    }
+  });
+  return out;
+}
 function viewStatsAll() {
   var V = STATS_VIEWS.filter(function (v) { return v.key === statsView; })[0] || STATS_VIEWS[0];
   if (statsSort.key !== 'rank' && V.cols.indexOf(statsSort.key) < 0) statsSort = { key: 'rank', desc: false };
   STATS_HEAD.gap = n(S.settings.qualify_count, 8) + '位<br>との差';
-  var rows = statsRows(), k = statsSort.key, dir = statsSort.desc ? -1 : 1;
+  var rows = statsRows(), k = statsSort.key, dir = statsSort.desc ? -1 : 1, top = statsTop(rows, V.cols);
   rows.sort(function (a, b) {
     if (k === 'rank') return (a.order - b.order) * dir;
     var x = a.c[k], y = b.c[k];
@@ -882,14 +918,15 @@ function viewStatsAll() {
   });
   var mark = function (key) { return statsSort.key === key ? (statsSort.desc ? '▼' : '▲') : ''; };
   var h = '<div class="card"><h2>全体成績</h2><div class="stview">' + STATS_VIEWS.map(function (v) { return '<button data-stview="' + v.key + '" class="' + (v.key === V.key ? 'on' : '') + '">' + v.label + '</button>'; }).join('') + '</div>' +
+    '<p class="stlegend"><span class="sttop top1">1位</span><span class="sttop top2">2位</span><span class="sttop top3">3位</span>各項目の上位3人</p>' +
     (V.wide ? '<div class="stwide"><table class="sttable wide"><thead><tr class="stgrp"><th class="strk"></th><th class="stnm"></th>' + V.groups.map(function (g) { return '<th colspan="' + g[1].length + '"><span>' + g[0] + '</span></th>'; }).join('') + '</tr>' : '<table class="sttable"><thead>') +
     '<tr class="sthd"><th data-stsort="rank" class="strk' + (k === 'rank' ? ' on' : '') + '">順位' + mark('rank') + '</th><th class="stnm">名前</th>' +
     V.cols.map(function (c) { return '<th class="num' + (k === c ? ' on' : '') + '" data-stsort="' + c + '">' + STATS_HEAD[c] + mark(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
   rows.forEach(function (r) {
     h += '<tr class="' + (r.fixed ? 'stfx' : '') + '"><td class="strk">' + r.rankLabel + '</td><td class="stnm"><a href="#" data-me="' + esc(r.id) + '">' + esc(r.name) + '</a></td>' +
-      V.cols.map(function (c) { var x = r.c[c]; return x ? '<td class="num">' + x.t + (x.sub ? '<small>' + x.sub + '</small>' : '') + '</td>' : '<td class="num na">-</td>'; }).join('') + '</tr>';
+      V.cols.map(function (c) { var x = r.c[c], t = top[c][r.id]; return x ? '<td class="num' + (t ? ' top' + t : '') + '">' + x.t + (x.sub ? '<small>' + x.sub + '</small>' : '') + '</td>' : '<td class="num na">-</td>'; }).join('') + '</tr>';
   });
-  h += '</tbody></table>' + (V.wide ? '</div>' : '') + '<p class="muted" style="margin:10px 0 0">見出しを押すと並べ替えます（もう一度押すと逆順）。名前を押すと個人ページを開きます。順位はランキングの順位で、「暫」は最低条件をまだ満たしていない人です。' + V.note + '「-」は記録がない項目です。</p></div>';
+  h += '</tbody></table>' + (V.wide ? '</div>' : '') + '<p class="muted" style="margin:10px 0 0">見出しを押すと並べ替えます（もう一度押すと逆順）。名前を押すと個人ページを開きます。順位はランキングの順位で、「暫」は最低条件をまだ満たしていない人です。' + V.note + '「-」は記録がない項目です。色は各項目の上位3人です（率と平均は最低条件を満たした人の中での順位。同じ値が4人以上並ぶ順位には付けません）。</p></div>';
   return h;
 }
 function myAwards(id) {

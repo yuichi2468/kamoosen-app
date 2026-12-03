@@ -329,6 +329,51 @@ const server = http.createServer((req, res) => {
     if (w.some((x, i) => i && x > w[i - 1])) throw new Error('勝の並べ替えNG: ' + w);
     for (const v of ['type', 'rate', 'single', 'throw', 'all']) { await page.click('[data-stview=' + v + ']'); await page.waitForSelector('[data-stview=' + v + '].on'); }
     await page.click('[data-stview=win]');
+    // 各項目の上位3人の色分け: 率の列は最低条件を満たした人だけ（このデータでは誰も満たさないので色なし）。
+    // 同じ値は同じ色、同じ値が4人以上並ぶ順位は色なし、0 には色なし、敗には色なし
+    const tp = await page.evaluate(() => { const rows = [...document.querySelectorAll('.sttable tbody tr')], heads = [...document.querySelectorAll('.sttable thead th')].map(t => t.dataset.stsort);
+      const col = k => { const i = heads.indexOf(k); return rows.map(r => ({ v: r.children[i].firstChild ? r.children[i].firstChild.textContent : '', top: (r.children[i].className.match(/top(\d)/) || [])[1] || '' })); };
+      return { wins: col('wins'), wr: col('wr'), losses: col('losses'), matches: col('matches'), best: col('best') }; });
+    if (tp.wr.some(x => x.top)) throw new Error('最低条件を満たさない人の勝率に色が付いた');
+    if (tp.losses.some(x => x.top)) throw new Error('敗に色が付いた');
+    let nTop = 0;
+    for (const k of ['wins', 'matches', 'best']) {
+      const c = tp[k].filter(x => x.v !== '-'), byV = {}; c.forEach(x => (byV[x.v] = byV[x.v] || []).push(x.top));
+      const sorted = c.map(x => Number(x.v)).sort((a, b) => b - a);
+      Object.keys(byV).forEach(v => {
+        if (new Set(byV[v]).size > 1) throw new Error(k + ': 同じ値で色が違う ' + v);
+        const rank = sorted.indexOf(Number(v)) + 1, want = Number(v) > 0 && rank <= 3 && byV[v].length <= 3 && sorted.slice(0, rank - 1).every(y => byV[y].length <= 3) ? String(rank) : '';
+        if (byV[v][0] !== want) throw new Error(k + ': 値 ' + v + ' の色が ' + byV[v][0] + '（期待 ' + want + '）');
+        if (want) nTop += byV[v].length;
+      });
+      console.log('top3 ' + k + ':', c.map(x => x.v + (x.top ? '(' + x.top + ')' : '')).join(' '));
+    }
+    // 順位の決め方そのもの（作った行で確認）: 同じ値は同じ順位、4人以上並ぶ順位は色なし、率は最低条件、王者のレートは対象外、不参加は対象外
+    const st = await page.evaluate(() => {
+      const row = (id, o) => ({ id: id, fixed: !!o.fixed, inactive: !!o.inactive, elig: o.elig !== false, c: o.c });
+      const v = x => x === null ? null : { v: x }, r = (x, n0) => ({ v: x, n: n0 });
+      const rows = [
+        row('a', { c: { wins: v(9), wr: r(.9, 20), rating: v(1700), fturn: r(8, 5), losses: v(1) } }),
+        row('b', { c: { wins: v(7), wr: r(1, 3), rating: v(1650), fturn: r(7, 5), losses: v(0) }, elig: false }),
+        row('c', { c: { wins: v(7), wr: r(.6, 20), rating: v(1600), fturn: r(9, 5), losses: v(5) } }),
+        row('d', { c: { wins: v(5), wr: r(.5, 20), rating: v(1550), fturn: r(10, 5), losses: v(5) } }),
+        row('e', { c: { wins: v(3), wr: r(.4, 20), rating: v(1800), fturn: null, losses: v(5) }, fixed: true }),
+        row('f', { c: { wins: v(10), wr: r(.95, 20), rating: v(1900), fturn: r(1, 5), losses: v(5) }, inactive: true }),
+        row('g', { c: { wins: v(0), wr: r(0, 20), rating: v(1500), fturn: r(12, 5), losses: v(9) } })];
+      const t = statsTop(rows, ['wins', 'wr', 'rating', 'fturn', 'losses']);
+      const t2 = statsTop(['p', 'q', 'r', 's', 't'].map((id, i) => row(id, { c: { wins: v(i === 4 ? 3 : 6) } })), ['wins']);
+      return [t, t2];
+    });
+    const want = [{ wins: { a: 1, b: 2, c: 2 }, wr: { a: 1, c: 2, d: 3 }, rating: { a: 1, b: 2, c: 3 }, fturn: { a: 1, c: 2, d: 3 }, losses: {} }, { wins: {} }];
+    if (JSON.stringify(st) !== JSON.stringify(want)) {
+      const norm = o => JSON.stringify(o, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((m, kk) => (m[kk] = x[kk], m), {}) : x);
+      if (norm(st) !== norm(want)) throw new Error('statsTop NG: ' + JSON.stringify(st));
+    }
+    console.log('statsTop ok', nTop);
+    // 王者のレートの列には色を付けない
+    await page.click('[data-stview=rate]');
+    if (await page.$eval('.sttable tbody tr.stfx', tr => [...tr.children].some(td => /top\d/.test(td.className)))) throw new Error('王者のレートの列に色が付いた');
+    await page.click('[data-stview=win]');
   }
   await page.screenshot({ path: path.join(out, '12a_stats.png'), fullPage: true });
   await page.click('[data-stsec=awards]');
