@@ -217,17 +217,19 @@ a { color: var(--accent); text-decoration: none; font-weight: 600; }
 .setrow .soft span { opacity: .75; }
 .qtitle { margin-bottom: 4px; }
 .recent .rrow { display: grid; grid-template-columns: auto auto 1fr auto; gap: 2px 8px; align-items: baseline; padding: 8px 6px; border-top: 1px solid var(--line); }
+.recent details.logdays > .rrow:first-of-type { border-top: 0; }
+.recent details.logdays .logday { margin-bottom: 0; }
 .recent .rrow.lost { background: color-mix(in srgb, var(--lose) 6%, transparent); }
 .rdate { font-size: 12px; } .rres { font-weight: 700; }
 .rvs small { display: block; }
 .rsets { grid-column: 2 / 4; font-size: 13px; font-variant-numeric: tabular-nums; }
 .rdelta { grid-column: 4; grid-row: 1 / 3; font-weight: 700; text-align: right; }
 .rdelta small { display: block; font-weight: 400; font-size: 12px; white-space: nowrap; }
-details.sec summary { cursor: pointer; font-weight: 700; font-size: 16px; list-style: none; }
-details.sec summary::-webkit-details-marker { display: none; }
-details.sec summary::before { content: '▸ '; color: var(--muted); }
-details.sec[open] summary::before { content: '▾ '; }
-details.sec[open] summary { margin-bottom: 8px; }
+details.sec > summary { cursor: pointer; font-weight: 700; font-size: 16px; list-style: none; }
+details.sec > summary::-webkit-details-marker { display: none; }
+details.sec > summary::before { content: '▸ '; color: var(--muted); }
+details.sec[open] > summary::before { content: '▾ '; }
+details.sec[open] > summary { margin-bottom: 8px; }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .btn { display: inline-block; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); padding: 9px 16px; border-radius: 10px; font-size: 15px; cursor: pointer; }
 .btn.ghost { background: transparent; color: var(--accent); }
@@ -484,7 +486,8 @@ var tab = 'rank';
 var listOpen = {}; // 個人ページの「組んだ人・戦った相手」の一覧を開いているか
 var pick = { 1: [], 2: [] };
 var filter = '';
-var meView = '', meFilter = '', meAllMatches = false;
+var meView = '', meFilter = '';
+var meDayOpen = {}; // 個人タブの直近の試合の日ごとの開閉（選手ID|日付 → 開いているか）
 var statsSec = store('kamo_stats_sec') || 'all'; // 成績タブ: all（全体成績）/ awards（特別賞）
 var statsView = store('kamo_stats_view') || 'win', statsSort = { key: 'rank', desc: false }; // 全体成績の表の切り替えと並び
 var rankSort = 'total'; // ランキングの並び（total: 合計順 / rating: レート順）
@@ -644,6 +647,8 @@ function fmt(t) {
 function jstParts(t) { var d = new Date(Number(t) + 9 * 3600000); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), w: d.getUTCDay() }; }
 function dayKey(t) { if (!t || isNaN(t)) return ''; var p = jstParts(t); return p.y + '-' + p.m + '-' + p.d; }
 function dayLabel(t) { if (!t || isNaN(t)) return '日時なし'; var p = jstParts(t); return p.m + '/' + p.d + '（' + '日月火水木金土'.charAt(p.w) + '）'; }
+// 日本時間の時刻（14:05）。日ごとの見出しの下で使う
+function hhmm(t) { if (!t || isNaN(t)) return ''; var d = new Date(Number(t) + 9 * 3600000); return d.getUTCHours() + ':' + String(d.getUTCMinutes()).padStart(2, '0'); }
 function sgn(v) { if (v === undefined || v === null || v === '') return ''; return (v > 0 ? '<span class="up">+' : '<span class="down">') + v + '</span>'; }
 /* 端末ごとのランダムな記号（記録者の特定はしない。運営が log で操作元を追うためだけに使う） */
 function deviceId() {
@@ -1755,15 +1760,24 @@ function viewMe() {
   var secCount = sec('singles_count', '1vs1の対戦回数', vfLine + (opp.length ? '<p class="muted">同じ相手とは ' + n(s.max_singles_vs_same, 3) + ' 試合まで</p>' + opp.map(function (k) { var o = k.split('|').filter(function (x) { return x !== id; })[0]; return '<span class="chip">' + esc(P(o).name) + ' ' + S.singles[k] + '</span>'; }).join('') : '<p class="muted">まだ個人戦がありません</p>'));
   // 直近の試合
   var ms = S.matches.filter(function (m) { return m.status === 'done' && m.team1.concat(m.team2).indexOf(id) >= 0; });
-  var shown = meAllMatches ? ms : ms.slice(0, 10);
   var after = {}; (S.history[id] || []).forEach(function (x) { after[x.match_id] = x.rating; }); // 試合後のレート
-  var recentBody = (ms.length ? '' : '<p class="muted">まだ試合がありません</p>') + '<div class="recent">' + shown.map(function (m) {
+  // 1日ごとに区切る（履歴タブと同じ見出し。日付・曜日、その日の試合数と勝敗）。見出しをタップで開閉し、最初は一番新しい日だけ開く
+  var dcnt = {};
+  ms.forEach(function (m) { var k = dayKey(m.started_at), c = dcnt[k] || (dcnt[k] = { n: 0, w: 0 }); c.n++; if (m.winner === (m.team1.indexOf(id) >= 0 ? 1 : 2)) c.w++; });
+  var dprev = null;
+  var recentBody = (ms.length ? '' : '<p class="muted">まだ試合がありません</p>') + '<div class="recent">' + ms.map(function (m, i) {
+    var k = dayKey(m.started_at), head = '';
+    if (k !== dprev) {
+      var ok = id + '|' + k, open = meDayOpen.hasOwnProperty(ok) ? meDayOpen[ok] : i === 0, c = dcnt[k];
+      head = (dprev !== null ? '</details>' : '') + '<details class="logdays" data-meday="' + esc(ok) + '"' + (open ? ' open' : '') + '><summary class="logday"><b>' + esc(dayLabel(m.started_at)) + '</b><span class="muted">' + c.n + '試合 ' + c.w + '勝' + (c.n - c.w) + '敗</span></summary>';
+      dprev = k;
+    }
     var my = m.team1.indexOf(id) >= 0 ? 1 : 2, won = m.winner === my, mates = (my === 1 ? m.team1 : m.team2).filter(function (x) { return x !== id; }), opps = my === 1 ? m.team2 : m.team1;
     var sets = m.leg_scores && m.leg_scores.length ? m.leg_scores.map(function (x) { return x[my - 1] + '-' + x[2 - my]; }).join(' / ') : (my === 1 ? m.legs1 + '-' + m.legs2 : m.legs2 + '-' + m.legs1);
-    return '<div class="rrow' + (won ? '' : ' lost') + '"><span class="rdate muted">' + fmt(m.started_at) + '</span><span class="rres ' + (won ? 'up' : 'down') + '">' + (won ? '○勝' : '●負') + '</span>' +
+    return head + '<div class="rrow' + (won ? '' : ' lost') + '"><span class="rdate muted">' + hhmm(m.started_at) + '</span><span class="rres ' + (won ? 'up' : 'down') + '">' + (won ? '○勝' : '●負') + '</span>' +
       '<span class="rvs">vs ' + names(opps) + (mates.length ? '<small class="muted">（味方: ' + names(mates) + '）</small>' : '') + '</span>' +
       '<span class="rsets">' + sets + (m.scoring === 'throws' ? ' <a href="#" class="sclink" data-sct="' + esc(m.id) + '">スコア表 ›</a>' : '') + '</span><span class="rdelta">' + recentDelta(p, m, my, after) + '</span></div>';
-  }).join('') + '</div>' + (ms.length > 10 ? '<button class="btn ghost small" id="meAll" style="margin-top:8px">' + (meAllMatches ? '直近10件だけにする' : 'すべての試合を見る') + '</button>' : '');
+  }).join('') + (dprev !== null ? '</details>' : '') + '</div>';
 
   var secRecent = sec('recent', '直近の試合' + (ms.length ? ' <span class="muted" style="font-weight:400;font-size:13px">（' + ms.length + '試合）</span>' : ''), recentBody);
   // 並び: 最低条件 → 追加ボーナス → 投擲成績 → 個人戦の成績 → レート推移 → 1vs1の対戦回数 → 直近の試合
@@ -2325,6 +2339,7 @@ document.getElementById('ruleBtn').addEventListener('click', function () { if (t
 document.getElementById('adminBtn').addEventListener('click', function () { if (tab === 'sched') schLeave(); scoreView = null; tab = 'admin'; render(); window.scrollTo(0, 0); });
 document.getElementById('tabs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { scoreView = null; teamPick = null; cancelArm = null; closeWatch(); if (tab === 'sched' && b.dataset.tab !== 'sched') schLeave(); if (tab !== 'sched' && b.dataset.tab === 'sched') schEnter(); schOpen = schForm = schBulk = null; tab = b.dataset.tab; render(); } });
 document.getElementById('main').addEventListener('toggle', function (e) {
+  var md = e.target.dataset && e.target.dataset.meday; if (md) { meDayOpen[md] = e.target.open; return; }
   var d = e.target.dataset && e.target.dataset.logday; if (!d) return;
   logOpen[d] = e.target.open;
   if (e.target.open && !e.target.querySelector('.hm')) e.target.insertAdjacentHTML('beforeend', logDayCards(d)); // 閉じていた日を開いたら、その日の試合をここで作る
@@ -2346,14 +2361,14 @@ document.getElementById('main').addEventListener('click', function (e) {
   b = e.target.closest('[data-stsort]');
   if (b) { var k = b.dataset.stsort; statsSort = statsSort.key === k ? { key: k, desc: !statsSort.desc } : { key: k, desc: k !== 'rank' }; render(); }
 });
-document.getElementById('main').addEventListener('change', function (e) { if (e.target.id === 'meView') { meView = e.target.value; meAllMatches = false; store('kamo_view', meView); render(); } });
+document.getElementById('main').addEventListener('change', function (e) { if (e.target.id === 'meView') { meView = e.target.value; store('kamo_view', meView); render(); } });
 document.getElementById('main').addEventListener('click', function (e) {
   var scl = e.target.closest('[data-scleg]');
   if (scl) { var lc = scoringId && LC[scoringId], wm = !scoringId && curWatch(); scoreSel = { mid: scoringId || watchId, leg: Number(scl.dataset.scleg), len: lc ? lc.throws.length : wm ? (wm.throws || []).length : 0 }; render(); return; }
   var sct = e.target.closest('[data-sct]');
   if (sct) { e.preventDefault(); openScore(sct.dataset.sct); return; }
   if (e.target.closest('[data-scback]')) { closeScore(); return; }
-  var t = e.target.closest('[data-up],[data-opt],[data-score],[data-manual],[data-pt],#okThrow,[data-dfirst],[data-dup],[data-result],[data-cancel],[data-void],[data-restore],[data-me],[data-eblist],#meAll,#noOrder,#nextStep,#backStep,[data-teampick],[data-tp],#tpOk,#tpBack,#startBtn,#clearBtn,#adminLogin,#adminRecalc,#virtualToggle,#schedToggle,#schedAutoToggle,#virtualStartSave,#virtualMinSave,[data-cancelno],.cancelov,[data-take],[data-takeno],#watchBack,[data-watch],#undoThrow,#confirmEnd,#legStart,#closeScore,#forceMine,#reloadServer');
+  var t = e.target.closest('[data-up],[data-opt],[data-score],[data-manual],[data-pt],#okThrow,[data-dfirst],[data-dup],[data-result],[data-cancel],[data-void],[data-restore],[data-me],[data-eblist],#noOrder,#nextStep,#backStep,[data-teampick],[data-tp],#tpOk,#tpBack,#startBtn,#clearBtn,#adminLogin,#adminRecalc,#virtualToggle,#schedToggle,#schedAutoToggle,#virtualStartSave,#virtualMinSave,[data-cancelno],.cancelov,[data-take],[data-takeno],#watchBack,[data-watch],#undoThrow,#confirmEnd,#legStart,#closeScore,#forceMine,#reloadServer');
   if (!t) return;
   if (t.id !== 'noOrder') e.preventDefault();
   var d = t.dataset;
@@ -2386,7 +2401,6 @@ document.getElementById('main').addEventListener('click', function (e) {
   if (t.id === 'closeScore') { scoringId = null; render(); return; }
   if (t.id === 'forceMine') { var lf = LC[scoringId]; lf.conflict = null; lf.takeover = true; lf.ver++; lcSave(scoringId); queueSync(true); render(); return; }
   if (t.id === 'reloadServer') { var rid = scoringId; lcDrop(rid); call('state').then(function (dd) { S = dd; openScoring(rid); }); return; }
-  if (t.id === 'meAll') { meAllMatches = !meAllMatches; render(); return; }
   if (d.eblist) { var lk = meView + ':' + d.eblist; listOpen[lk] = !listOpen[lk]; render(); return; }
   if (d.me) { meView = d.me; tab = 'me'; render(); window.scrollTo(0, 0); return; }
   if (t.id === 'clearBtn') { pick = { 1: [], 2: [] }; startOpts.first_team = null; render(); return; }
