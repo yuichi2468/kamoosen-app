@@ -53,14 +53,15 @@ var HEADERS = {
           '勝利数ボーナス', '組んだ人数', '組んだ人数ボーナス', '戦った相手', '戦った相手ボーナス', 'ハンデ',
           '2-0勝', '2-1勝', '1-2敗', '0-2敗', '個人戦のヒット率', '個人戦の投擲数', '平均ブレイク本数', '平均上がりターン数',
           '上がれなかったセットの平均得点', '先攻セット取得率', '後攻セット取得率',
+          '3セット目の先攻率', '3セット目まで行った試合数',
           'ヒット率', '投擲数', '上がり', 'バースト',
           '参考レート', '参考合計', '更新日時']
 };
 
 /** stats シートの1行目（グループ名）。グループの最初の列に名前を出す */
-var STATS_GROUPS = [['基本', 8], ['試合', 14], ['レート', 4], ['ボーナスの内訳', 6], ['個人戦の成績', 11], ['投擲成績（チーム戦も含む）', 4], ['鴨王（レート固定の人）', 2], ['', 1]];
+var STATS_GROUPS = [['基本', 8], ['試合', 14], ['レート', 4], ['ボーナスの内訳', 6], ['個人戦の成績', 13], ['投擲成績（チーム戦も含む）', 4], ['鴨王（レート固定の人）', 2], ['', 1]];
 /** stats シートで「58.3%」の形にする列（値は 0.583 のような割合） */
-var STATS_PCT = ['勝率', '個人戦の勝率', 'チーム戦の勝率', '個人戦のヒット率', '先攻セット取得率', '後攻セット取得率', 'ヒット率'];
+var STATS_PCT = ['勝率', '個人戦の勝率', 'チーム戦の勝率', '個人戦のヒット率', '先攻セット取得率', '後攻セット取得率', '3セット目の先攻率', 'ヒット率'];
 
 var DEFAULT_SETTINGS = [
   ['start_at', '2026-11-24T07:00:00+09:00', '予選の開始日時（この時刻より前は試合開始できない）'],
@@ -528,6 +529,7 @@ function buildStatsRows(players, matches, res, ranking, extra, bonusMap, throwSt
       eb ? eb.wins_pt : '', eb ? eb.partners : '', eb ? eb.partners_pt : '', eb ? eb.opponents : '', eb ? eb.opponents_pt : '', eb ? eb.rookie_pt : '',
       pf.w20, pf.w21, pf.l12, pf.l02,
       pct(ss1.hit_rate), blank(ss1.throws), blank(ss1.break_avg), blank(ss1.finish_turns_avg), blank(ss1.lose_avg), pct(ss1.first_rate), pct(ss1.second_rate),
+      pct(ss1.leg3_first_rate), blank(ss1.leg3_sets),
       ts && ts.throws ? pct(ts.hit_rate) : '', ts ? ts.throws : '', ts ? ts.wins : '', ts ? ts.busts : '',
       fixed ? blank(res.virtual[id]) : '', fixed && vt ? vt.total : '',
       now
@@ -588,10 +590,11 @@ function mergeBonus_(manual, extra) {
 /**
  * 個人戦（1対1）を1投ごとに記録した試合から、個人戦の成績を集計する（設計書 第12章）
  * break: 自分が先攻のセットの1投目の得点 / finish: 50点で取ったセットの自分の投擲数 / first・second: 先攻・後攻セットの取得
+ * leg3: 3セット目まで行った試合の数と、そのうち自分が先攻だった数（個人戦_3セット目の先攻率 設計書）
  */
 function computeSinglesStats(matches) {
   var out = {};
-  var get = function (id) { return out[id] || (out[id] = { break_sum: 0, break_sets: 0, finish_sum: 0, finish_sets: 0, first_sets: 0, first_won: 0, second_sets: 0, second_won: 0, throws: 0, hits: 0, lose_sum: 0, lose_sets: 0 }); };
+  var get = function (id) { return out[id] || (out[id] = { break_sum: 0, break_sets: 0, finish_sum: 0, finish_sets: 0, first_sets: 0, first_won: 0, second_sets: 0, second_won: 0, throws: 0, hits: 0, lose_sum: 0, lose_sets: 0, leg3_sets: 0, leg3_first: 0 }); };
   matches.forEach(function (m) {
     if (m.status !== 'done' || m.scoring !== 'throws' || !m.throwList || !m.throwList.length) return;
     var t1 = parseIds_(m.team1_ids), t2 = parseIds_(m.team2_ids);
@@ -606,6 +609,7 @@ function computeSinglesStats(matches) {
       var L = legs[k], last = L[L.length - 1];
       if (last.event !== 'win' && last.event !== 'out') return; // 終わっていないセット
       var firstTeam = L[0].team, winner = last.event === 'win' ? last.team : 3 - last.team;
+      if (k === '3') ids.forEach(function (id, i) { var x = get(id); x.leg3_sets++; if (firstTeam === i + 1) x.leg3_first++; }); // 3セット目の先攻率
       var f = get(ids[firstTeam - 1]), sc = get(ids[2 - firstTeam]);
       f.break_sum += L[0].points; f.break_sets++;
       f.first_sets++; if (winner === firstTeam) f.first_won++;
@@ -624,6 +628,7 @@ function computeSinglesStats(matches) {
     x.second_rate = x.second_sets ? Math.round(x.second_won / x.second_sets * 1000) / 10 : null;
     x.lose_avg = x.lose_sets ? Math.round(x.lose_sum / x.lose_sets * 10) / 10 : null;
     x.hit_rate = x.throws ? Math.round(x.hits / x.throws * 1000) / 10 : null;
+    x.leg3_first_rate = x.leg3_sets ? Math.round(x.leg3_first / x.leg3_sets * 1000) / 10 : null;
   });
   return out;
 }

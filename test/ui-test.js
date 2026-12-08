@@ -370,6 +370,15 @@ const server = http.createServer((req, res) => {
       if (norm(st) !== norm(want)) throw new Error('statsTop NG: ' + JSON.stringify(st));
     }
     console.log('statsTop ok', nTop);
+    // 3セット目の先攻率: 個人戦の成績の表に列があり、大きいほど上位で色（率なので最低条件を満たした人だけ）
+    await page.click('[data-stview=single]'); await page.waitForSelector('[data-stview=single].on');
+    if (!(await page.$('.sttable th[data-stsort=l3f]'))) throw new Error('個人戦の成績に3セット目の先攻率の列が無い');
+    const l3 = await page.evaluate(() => {
+      const r = (id, x, n0, elig) => ({ id: id, elig: elig !== false, c: { l3f: { v: x, n: n0 } } });
+      return statsTop([r('a', 1, 3), r('b', .5, 4), r('c', 1, 2, false), r('d', .25, 4), r('e', 0, 2)], ['l3f']);
+    });
+    if (JSON.stringify(l3) !== JSON.stringify({ l3f: { a: 1, b: 2, d: 3 } })) throw new Error('3セット目の先攻率の色NG: ' + JSON.stringify(l3));
+    await page.click('[data-stview=win]'); await page.waitForSelector('[data-stview=win].on');
     // 王者のレートの列には色を付けない
     await page.click('[data-stview=rate]');
     if (await page.$eval('.sttable tbody tr.stfx', tr => [...tr.children].some(td => /top\d/.test(td.className)))) throw new Error('王者のレートの列に色が付いた');
@@ -402,6 +411,7 @@ const server = http.createServer((req, res) => {
   await page.click('[data-eblist=opponents]');
   await page.waitForSelector('.eblist');
   await page.screenshot({ path: path.join(out, '14_me_singles_bonus.png'), fullPage: true });
+  { const t = await page.$eval('details[data-sec=singles]', x => x.textContent); if (!t.includes('3セット目の先攻率')) throw new Error('個人ページに3セット目の先攻率が無い'); }
   await page.selectOption('#meView', 'P07');
   const hc = await page.$$eval('details[data-sec=bonus] .ebrow', r => r.map(x => x.textContent));
   if (!hc.some(x => x.includes('ハンデ（1回生）') && x.includes('+30pt'))) throw new Error('ハンデ行が無い: ' + hc);
