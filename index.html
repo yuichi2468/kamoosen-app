@@ -825,12 +825,12 @@ var STATS_VIEWS = [
   { key: 'win', label: '勝敗', note: '勝率は全試合（個人戦＋チーム戦）。連勝は個人戦・チーム戦を通した最長連勝です。', cols: ['matches', 'wins', 'losses', 'wr', 'best'] },
   { key: 'type', label: '個人戦・チーム戦', note: '個人戦は1vs1、チーム戦はそれ以外（1人vs複数を含む）です。', cols: ['s_n', 's_wr', 't_n', 't_wr', 'avg'] },
   { key: 'rate', label: 'レート', note: '増減は予選開始時のレートからの増減、最高は予選中の最高レートです。レート固定の人（王者）は公式のレートを出しています。', cols: ['rating', 'bonus', 'total', 'delta', 'high'] },
-  { key: 'single', label: '個人戦の成績', note: 'セット内訳（2セット先取）です。先攻取得率は個人戦を1投ごとに記録した試合の集計です。', cols: ['w20', 'w21', 'l12', 'l02', 'first'] },
+  { key: 'single', label: '個人戦の成績', note: 'セット内訳（2セット先取）です。先攻取得率と3セット目の先攻率は個人戦を1投ごとに記録した試合の集計です（3セット目の先攻率は、3セット目まで行った試合のうち自分が先攻だった割合）。', cols: ['w20', 'w21', 'l12', 'l02', 'first', 'l3f'] },
   { key: 'throw', label: '投擲', note: 'ヒット率・上がりは、個人の投擲順を入れて1投ごとに記録した試合（チーム戦を含む）の集計です。個人戦ヒット率と平均ブレイクは個人戦だけです。', cols: ['hit', 'throws', 'fin', 's_hit', 'brk'] },
   { key: 'all', label: 'すべて', wide: true, note: '全項目を1つの表にしています。表を左右にスワイプすると続きを見られます（順位と名前は左に固定）。',
     groups: [['基本', ['total', 'gap', 'rating', 'bonus']], ['試合', ['matches', 'wins', 'losses', 'wr', 's_n', 's_w', 's_wr', 't_n', 't_w', 't_wr', 'best', 'cur', 'avg']],
              ['レート', ['start', 'high', 'low', 'delta']], ['ボーナスの内訳', ['eb_w', 'partners', 'eb_p', 'opponents', 'eb_o', 'rookie']],
-             ['個人戦の成績', ['w20', 'w21', 'l12', 'l02', 's_hit', 'brk', 'fturn', 'lose', 'first', 'second']], ['投擲成績', ['hit', 'throws', 'fin', 'busts']]] }
+             ['個人戦の成績', ['w20', 'w21', 'l12', 'l02', 's_hit', 'brk', 'fturn', 'lose', 'first', 'second', 'l3f']], ['投擲成績', ['hit', 'throws', 'fin', 'busts']]] }
 ];
 STATS_VIEWS.forEach(function (v) { if (v.groups) v.cols = [].concat.apply([], v.groups.map(function (g) { return g[1]; })); });
 function statsRows() {
@@ -858,6 +858,7 @@ function statsRows() {
       high: p.fixed ? null : val(high),
       w20: val(pf.w20), w21: val(pf.w21), l12: val(pf.l12), l02: val(pf.l02),
       first: ss1 && ss1.first_sets ? pct(ss1.first_won, ss1.first_sets) : null,
+      l3f: ss1 && ss1.leg3_sets ? pct(ss1.leg3_first, ss1.leg3_sets) : null,
       hit: ts && ts.throws ? withN(val(ts.hit_rate, ts.hit_rate + '%', (ts.hits !== undefined ? ts.hits : ts.throws - ts.misses) + '/' + ts.throws), ts.throws) : null,
       throws: ts && ts.throws ? val(ts.throws) : null, fin: ts && ts.throws ? val(ts.wins) : null,
       s_hit: ss1 && ss1.throws ? withN(val(ss1.hit_rate, ss1.hit_rate + '%', ss1.hits + '/' + ss1.throws), ss1.throws) : null,
@@ -882,7 +883,7 @@ var STATS_HEAD = { matches: '試合', wins: '勝', losses: '敗', wr: '勝率', 
   hit: 'ヒット率', throws: '投擲数', fin: '上がり', s_hit: '個人戦<br>ヒット率', brk: '平均<br>ブレイク',
   gap: '8位<br>との差', s_w: '個人戦<br>勝利', t_w: 'チーム戦<br>勝利', cur: '現在の<br>連勝', start: '開始', low: '最低',
   eb_w: '勝利数<br>ボーナス', partners: '組んだ<br>人数', eb_p: '組んだ人数<br>ボーナス', opponents: '戦った<br>相手', eb_o: '戦った相手<br>ボーナス', rookie: 'ハンデ',
-  fturn: '平均上がり<br>ターン数', lose: '上がれず<br>平均得点', second: '後攻<br>取得率', busts: 'バースト' };
+  fturn: '平均上がり<br>ターン数', lose: '上がれず<br>平均得点', second: '後攻<br>取得率', l3f: '3セット目<br>先攻率', busts: 'バースト' };
 // 各列の上位3人の目印（全員のスタッツ 1〜3位の色分け 設計書）。
 // 向き: 1 = 大きいほど上位、-1 = 小さいほど上位、0 = 色を付けない（どちらが良いと言えない列）
 var STATS_TOPDIR = { losses: 0, l12: 0, l02: 0, busts: 0, start: 0, low: 0, gap: 0, rookie: 0, fturn: -1 };
@@ -1728,7 +1729,8 @@ function viewMe() {
         '<div><span class="muted">平均上がりターン数</span>' + avg(ss1.finish_turns_avg, ss1.finish_sets + 'セット') + '</div>' +
         '<div><span class="muted">上がれなかったセットの平均得点</span>' + avg(ss1.lose_avg === null || ss1.lose_avg === undefined ? null : ss1.lose_avg + '点', ss1.lose_sets + 'セット') + '</div>' +
         '<div><span class="muted">先攻セット取得率</span>' + rate(ss1.first_rate, ss1.first_won, ss1.first_sets) + '</div>' +
-        '<div><span class="muted">後攻セット取得率</span>' + rate(ss1.second_rate, ss1.second_won, ss1.second_sets) + '</div></div>';
+        '<div><span class="muted">後攻セット取得率</span>' + rate(ss1.second_rate, ss1.second_won, ss1.second_sets) + '</div>' +
+        '<div><span class="muted">3セット目の先攻率</span>' + rate(ss1.leg3_first_rate, ss1.leg3_first, ss1.leg3_sets) + '</div></div>';
     }
     secSingles = sec('singles', '個人戦の成績', b2);
   }

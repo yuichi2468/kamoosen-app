@@ -567,6 +567,31 @@ console.log('■ 社交王・開拓王・追加ボーナス・個人戦の成績
     eq([x.p1.hits + '/' + x.p1.throws, x.p1.hit_rate, x.p2.hits + '/' + x.p2.throws, x.p2.hit_rate], ['7/7', 100, '4/7', 57.1]); // 個人戦のヒット率
     assert.strictEqual(x.p3, undefined); // チーム戦は数えない
   });
+  t('個人戦の成績: 3セット目の先攻率（3セット目まで行った試合のうち先攻だった割合。2-0・結果だけ入力・チーム戦は数えない）', () => {
+    const N = p => ({ kind: 'normal', points: p });
+    // 1セット分の投擲: 勝つ側は 12,12,12,12,2 で50点、負ける側は毎回1点
+    const leg = (first, win) => { const out = [], w = [12, 12, 12, 12, 2]; let turn = first, i = 0; while (i < w.length) { out.push(turn === win ? N(w[i++]) : N(1)); turn = 3 - turn; } return out; };
+    // first_team と各セットの勝者・3セット目の先攻から、1投ごとの記録の試合を作る
+    const TM = (t1, t2, first, wins, leg3) => {
+      let tl = leg(first, wins[0]).concat(leg(3 - first, wins[1]));
+      if (wins[2]) tl = tl.concat(leg(leg3, wins[2]));
+      const w = wins.filter(x => x === 1).length >= 2 ? 1 : 2;
+      return M(t1, t2, w, { scoring: 'throws', first_team: first, use_order: true, leg3_first: leg3 || null, throwList: tl, legOrders: [] });
+    };
+    const ms3 = [TM('p1', 'p2', 1, [1, 2, 1], 1),   // p1 が3セット目の先攻
+      TM('p1', 'p3', 2, [2, 1, 2], 2),               // p3 が3セット目の先攻
+      TM('p2', 'p1', 1, [2, 1, 1], 2),               // p1（チーム2）が3セット目の先攻
+      TM('p1', 'p4', 1, [1, 1]),                     // 2-0 は数えない
+      M('p1', 'p5', 1, { team1_legs: 2, team2_legs: 1 }), // 結果だけ入力の2-1は数えない
+      TM('p1,p2', 'p3,p4', 1, [1, 2, 1], 1)];        // チーム戦は数えない
+    ms3.slice(0, 4).forEach(m => eq(G.molkkyReplay(G.engineMatch_(m), m.throwList).finished, true));
+    const x = G.computeSinglesStats(ms3);
+    eq([x.p1.leg3_first + '/' + x.p1.leg3_sets, x.p1.leg3_first_rate], ['2/3', 66.7]);
+    eq([x.p2.leg3_first + '/' + x.p2.leg3_sets, x.p2.leg3_first_rate], ['0/2', 0]);
+    eq([x.p3.leg3_first + '/' + x.p3.leg3_sets, x.p3.leg3_first_rate], ['1/1', 100]);
+    eq([x.p4.leg3_sets, x.p4.leg3_first_rate], [0, null]);
+    assert.strictEqual(x.p5, undefined);
+  });
 }
 
 console.log('■ 1投ごとの記録（シート連携・モック）');
@@ -757,6 +782,7 @@ console.log('■ 全員のスタッツ（stats シート）');
     eq(v('最低条件'), 'あと12試合（うちチーム戦4）');
     assert(String(v('順位')).startsWith('暫定'));
     eq(v('個人戦のヒット率'), ''); eq(v('ヒット率'), ''); // 1投ごとの記録がないので空欄
+    eq([v('3セット目の先攻率'), v('3セット目まで行った試合数')], ['', '']);
   });
   t('8位との差は ranking の qualify_count 位の合計との差（足りなければ空欄）', () => {
     const g = statsGas();
