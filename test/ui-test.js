@@ -433,7 +433,11 @@ const server = http.createServer((req, res) => {
     const tsc = await page.$eval('#rtTable', x => [x.scrollLeft, x.scrollWidth - x.clientWidth]);
     if (tsc[1] > 0 && Math.abs(tsc[0] - tsc[1]) > 2) throw new Error('表が右端から始まらない: ' + tsc);
     const tone = await page.$$eval('.rttbl tbody td', x => x.map(td => td.className + '|' + (td.querySelector('small') || {}).textContent).filter(t => /^r(up|down)/.test(t)));
-    if (await page.$('.rttbl td[style*=background]')) throw new Error('増減の背景に色が付いている');
+    { // 背景はうすく（不透明度 0.05〜0.15）。±0 と試合がない日は付けない
+      const bg = await page.$$eval('.rttbl tbody td[style]', x => x.map(td => [td.className, td.style.background]));
+      if (!bg.length || bg.some(([c, b]) => { const m = b.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/); return !m || +m[4] < 0.05 || +m[4] > 0.15 || (c === 'rup') !== (m[1] === '31'); })) throw new Error('増減の背景: ' + JSON.stringify(bg.slice(0, 4)));
+      if (await page.$('.rttbl td.idle[style]')) throw new Error('試合がない日に背景の色');
+    }
     if (await page.$eval('.rttbl td.rup small b', b => getComputedStyle(b).color) !== 'rgb(31, 122, 63)' || await page.$eval('.rttbl td.rup small', x => getComputedStyle(x).color) === 'rgb(31, 122, 63)') throw new Error('増減の数字だけが緑でない');
     if (!tone.some(t => /^rup\|\+/.test(t)) || !tone.some(t => /^rdown\|-/.test(t)) || tone.some(t => /^rup\|-|^rdown\|\+/.test(t))) throw new Error('増減の色: ' + tone.slice(0, 6));
     // 日付の行は下にスクロールしても画面上のタブの下に残る
