@@ -170,6 +170,12 @@ const server = http.createServer((req, res) => {
   await page.click('nav button[data-tab=log]');
   const ba = await page.$$eval('.hm .ba', x => x.map(y => [...y.children].map(c => c.textContent).join(' / ')));
   console.log('history before/after:', JSON.stringify(ba.slice(0, 4)));
+  // 総試合数: 終わった試合だけ（取り消しは数えない）。内訳は個人戦・チーム戦
+  {
+    const ms = g.api('state').data.matches.filter(m => m.status === 'done'), sN = ms.filter(m => m.team1.length === 1 && m.team2.length === 1).length;
+    const tt = await page.textContent('.logtotal');
+    if (tt !== '総試合数 ' + ms.length + '試合（個人戦 ' + sN + '・チーム戦 ' + (ms.length - sN) + '）') throw new Error('総試合数: ' + tt);
+  }
   if (!ba.some(x => /1800（固定）/.test(x)) || !ba.some(x => /^\d+ → \d+$/.test(x))) throw new Error('変動前後のレートが出ていない');
   // 1日ごとの区切り: 同じ日の試合は1つの見出しの下にまとまる。日付が変わると見出しが増える
   let days = await page.$$eval('.logday', x => x.map(y => y.textContent));
@@ -398,6 +404,51 @@ const server = http.createServer((req, res) => {
   await page.screenshot({ path: path.join(out, '12_awards.png'), fullPage: true });
   await page.click('details.amore summary');
   await page.screenshot({ path: path.join(out, '12b_awards_open.png'), fullPage: true });
+  // 成績タブ: 全員のレート推移（最初はランキング上位3人（王者を除く）に色。名前のタップで付ける・外す。表はその日の終わりのレート）
+  await page.click('[data-stsec=rate]');
+  await page.waitForSelector('#rtChart');
+  {
+    const st = g.api('state').data;
+    const top3 = st.ranking.filter(r => !st.players.find(p => p.id === r.player_id).fixed).slice(0, 3).map(r => r.player_id);
+    const on = await page.$$eval('.rtchips button.on', x => x.map(y => y.dataset.rtsel));
+    if (JSON.stringify(on.slice().sort()) !== JSON.stringify(top3.slice().sort())) throw new Error('最初の色: ' + on + ' / ' + top3);
+    if (await page.$$eval('#rtChart .rtline', x => x.length) !== 3) throw new Error('色の線が3本でない');
+    const rows = await page.$$eval('.rttbl tbody tr', x => x.map(tr => ({ id: tr.children[0].dataset.rtsel, last: tr.children[1].childNodes[0].textContent })));
+    if (rows.length !== st.players.length) throw new Error('表の行数: ' + rows.length);
+    for (const r of rows) {
+      const p = st.players.find(x => x.id === r.id), h = p.fixed ? st.virtual_history[r.id] : st.history[r.id];
+      const want = h && h.length ? h[h.length - 1].rating : (p.fixed ? p.virtual_rating : p.rating);
+      if (String(want) !== r.last) throw new Error('表の値: ' + r.id + ' ' + r.last + ' / ' + want);
+    }
+    if (!(await page.$('.rttbl td[data-rtsel=A] small'))) throw new Error('王者に「参考」が無い');
+    await page.click('.rtchips [data-rtsel=A]');
+    if (await page.$eval('#rtChart .rtline[data-id=A]', x => x.getAttribute('stroke-dasharray')) !== '4 3') throw new Error('王者の線が点線でない');
+    await page.click('.rttbl td[data-rtsel=' + top3[0] + ']');
+    if (await page.$('.rtchips [data-rtsel=' + top3[0] + '].on')) throw new Error('表の名前のタップで外れない');
+    // 外してもほかの人の色は変わらない（色は人に付く）
+    const colors = await page.evaluate(() => [...document.querySelectorAll('.rtchips button.on')].map(b => b.dataset.rtsel + ':' + b.querySelector('i').style.background).sort().join());
+    if (!colors.includes(top3[1] + ':rgb(244, 114, 48)') || !colors.includes(top3[2] + ':rgb(0, 163, 131)') || !colors.includes('A:rgb(184, 134, 11)')) throw new Error('色が人に付いていない: ' + colors);
+    const bb = await page.locator('#rtChart').boundingBox();
+    await page.mouse.click(bb.x + bb.width - 12, bb.y + bb.height / 2);
+    await page.waitForSelector('.rttip');
+    if ((await page.$$eval('.rttip i', x => x.length)) !== 3) throw new Error('吹き出しの人数');
+    await page.screenshot({ path: path.join(out, '12c_rate_all.png'), fullPage: true });
+    // 端末に覚える
+    await page.evaluate(() => { rtSel = null; render(); }); // 開き直したときと同じ（端末に覚えた分を読む）
+    const on2 = await page.$$eval('.rtchips button.on', x => x.map(y => y.dataset.rtsel));
+    if (JSON.stringify(on2.slice().sort()) !== JSON.stringify([top3[1], top3[2], 'A'].sort()) || (await page.evaluate(() => rtSel.join())) !== [top3[1], top3[2], 'A'].join()) throw new Error('選んだ人を覚えていない: ' + on2);
+    // 日の並びは時刻順（12/2 と 12/10 を文字で比べない）。試合のない日は前の日のまま
+    const ord = await page.evaluate(() => {
+      const keep = S.history, keepV = S.virtual_history; S.virtual_history = {}; const d = s => Date.parse(s + 'T20:00:00+09:00');
+      S.history = { P01: [{ at: d('2026-12-02'), delta: 10, rating: 1510 }, { at: d('2026-12-10'), delta: 5, rating: 1515 }], P02: [{ at: d('2026-12-09'), delta: -8, rating: 1492 }] };
+      const r = rateSeries(); S.history = keep; S.virtual_history = keepV;
+      const p2 = r.list.find(x => x.id === 'P02');
+      return r.days.map(x => x.k).join(' ') + ' | ' + p2.v.join(',') + ' | ' + p2.n.join(',');
+    });
+    if (ord !== '2026-12-2 2026-12-9 2026-12-10 | 1500,1492,1492 | 0,1,0') throw new Error('日の並び: ' + ord);
+    await page.evaluate(() => localStorage.removeItem('kamo_rate_sel'));
+    await page.click('nav button[data-tab=awards]'); await page.click('[data-stsec=awards]'); await page.waitForSelector('.award');
+  }
   await page.click('.award a[data-me]');
   await page.waitForSelector('.award-b');
   await page.screenshot({ path: path.join(out, '13_me_badge.png') });
