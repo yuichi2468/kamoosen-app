@@ -96,6 +96,19 @@ a { color: var(--accent); text-decoration: none; font-weight: 600; }
 .rkgaph { line-height: 1.2; white-space: nowrap; }
 /* 成績タブ: 全体成績の表（375px 幅で横スクロールなしで見られるよう、1画面に名前＋5列まで） */
 .seg.stsw { display: flex; margin-bottom: 14px; } .seg.stsw button { flex: 1; white-space: nowrap; }
+/* 成績タブ: 全員のレート推移（名前のボタン・グラフの吹き出し・日ごとの表） */
+.rtchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.rtchips button { border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 3px 10px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.rtchips button.on { border-color: var(--ink); font-weight: 700; }
+.rtkey { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.rtwrap { position: relative; }
+.rttip { position: absolute; top: 4px; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 12px; pointer-events: none; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.rttbl { overflow-x: auto; margin: 8px -14px 0; } .rttbl table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.rttbl th, .rttbl td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; background: var(--card); }
+.rttbl th:first-child, .rttbl td:first-child { position: sticky; left: 0; text-align: left; z-index: 1; border-right: 1px solid var(--line); cursor: pointer; }
+.rttbl td small { display: block; font-size: 11px; color: var(--muted); } .rttbl td.idle { color: var(--muted); }
+.rttbl tr.on td:first-child { font-weight: 700; }
+.logtotal { margin: -4px 0 4px; font-size: 14px; } .logtotal b { font-size: 18px; }
 .stview { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .stview button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 11px; font-size: 13px; cursor: pointer; }
 .stview button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
@@ -488,7 +501,8 @@ var pick = { 1: [], 2: [] };
 var filter = '';
 var meView = '', meFilter = '';
 var meDayOpen = {}; // 個人タブの直近の試合の日ごとの開閉（選手ID|日付 → 開いているか）
-var statsSec = store('kamo_stats_sec') || 'all'; // 成績タブ: all（全体成績）/ awards（特別賞）
+var statsSec = store('kamo_stats_sec') || 'all'; // 成績タブ: all（全体成績）/ awards（特別賞）/ rate（全員のレート推移）
+var rtSel = null, rtSlot = {}, rtTip = null; // 全員のレート推移: 色を付ける人（選んだ順。端末に覚える。null は未設定）、その人の色の番号（外しても他の人の色は変えない）、タップした日（0 は開始）
 var statsView = store('kamo_stats_view') || 'win', statsSort = { key: 'rank', desc: false }; // 全体成績の表の切り替えと並び
 var rankSort = 'total'; // ランキングの並び（total: 合計順 / rating: レート順）
 var logOpen = {}; // 履歴タブの日ごとの開閉（日付 → 開いているか）
@@ -814,9 +828,111 @@ function viewAwards() {
   h += '</div></div>';
   return h;
 }
+/* ---- 成績タブ: 全員のレート推移（履歴の総試合数・全員のレート推移 設計書 4章） ---- */
+var RT_COLORS = ['#257de0', '#f47230', '#00a383', '#b8860b']; // 色を付ける人（選んだ順に 青・オレンジ・緑・金）
+var RT_MAX = 4;
+// レートの目盛り: 10・20・25・50・100 のうち、線が3〜6本になる間隔（個人ページのレート推移と同じ）
+function rateTicks(lo0, hi0) {
+  var span = Math.max(hi0 - lo0, 20), step = [10, 20, 25, 50, 100, 200].filter(function (x) { return span / x <= 5; })[0] || 200;
+  var lo = Math.floor(lo0 / step) * step, hi = Math.ceil(hi0 / step) * step; if (hi === lo) hi += step;
+  return { lo: lo, hi: hi, step: step };
+}
+// 全員の「日ごとの終わりのレート」。日はだれかが試合をした日だけ（日本時間）。レート固定の人は参考レートを表示する設定のときだけ参考の推移
+function rateSeries() {
+  var showV = S.settings.virtual_rating_visible !== false, dayAt = {}, list = [];
+  S.players.forEach(function (p) {
+    var h = p.fixed ? (showV ? (S.virtual_history || {})[p.id] || [] : null) : S.history[p.id] || [];
+    if (!h) return;
+    var start = h.length ? Math.round((h[0].rating - h[0].delta) * 10) / 10 : (p.fixed ? (p.virtual_rating !== undefined && p.virtual_rating !== null ? p.virtual_rating : p.rating) : p.rating);
+    list.push({ id: p.id, name: p.name, fixed: !!p.fixed, h: h, start: start, now: h.length ? h[h.length - 1].rating : start });
+    h.forEach(function (x) { var k = dayKey(x.at); if (k && (!dayAt[k] || x.at < dayAt[k])) dayAt[k] = x.at; });
+  });
+  // 日の並びは時刻で（dayKey の文字で比べると 12/10 が 12/2 より前になるため）
+  var days = Object.keys(dayAt).map(function (k) { return { k: k, at: dayAt[k] }; }).sort(function (a, b) { return a.at - b.at; }), di = {};
+  days.forEach(function (d, i) { di[d.k] = i; });
+  list.forEach(function (r) {
+    var cur = r.start, j = 0; r.v = []; r.n = [];
+    days.forEach(function (d, i) { var c = 0; while (j < r.h.length && di[dayKey(r.h[j].at)] <= i) { cur = r.h[j].rating; j++; c++; } r.v.push(cur); r.n.push(c); });
+  });
+  list.sort(function (a, b) { return b.now - a.now || a.name.localeCompare(b.name, 'ja'); });
+  return { days: days, list: list };
+}
+function rtSelected(list) {
+  if (rtSel === null) {
+    var saved = store('kamo_rate_sel'); rtSlot = {};
+    if (saved !== null) rtSel = (saved ? saved.split(',') : []).map(function (x) { var a = x.split(':'); rtSlot[a[0]] = Number(a[1]) || 0; return a[0]; }); // 「ID:色の番号」をカンマ区切り
+    else rtSel = S.ranking.filter(function (r) { return !P(r.player_id).fixed; }).slice(0, 3).map(function (r, i) { rtSlot[r.player_id] = i; return r.player_id; }); // 最初はランキングの上位3人（王者を除く）
+  }
+  var ok = {}; list.forEach(function (r) { ok[r.id] = 1; });
+  rtSel = rtSel.filter(function (id) { return ok[id]; }).slice(0, RT_MAX); // いなくなった人・表示しない人は外す
+  return rtSel;
+}
+// 色を付ける・外す。5人目は最初に選んだ人が外れる。色は空いている番号を使い、ほかの人の色は変えない
+function rtToggle(id) {
+  var i = rtSel.indexOf(id);
+  if (i >= 0) rtSel.splice(i, 1);
+  else {
+    if (rtSel.length >= RT_MAX) rtSel.shift();
+    var used = rtSel.map(function (x) { return rtSlot[x]; });
+    for (var k = 0; k < RT_MAX; k++) if (used.indexOf(k) < 0) break;
+    rtSlot[id] = k; rtSel.push(id);
+  }
+  store('kamo_rate_sel', rtSel.map(function (x) { return x + ':' + rtSlot[x]; }).join(','));
+}
+function viewRateAll() {
+  var D = rateSeries(), days = D.days, list = D.list;
+  var h = '<div class="card"><h2>全員のレート推移</h2>';
+  if (!days.length) return h + '<p class="muted">まだ試合がありません</p></div>';
+  var sel = rtSelected(list), col = function (id) { return sel.indexOf(id) < 0 ? null : RT_COLORS[rtSlot[id] || 0]; };
+  var byId = {}; list.forEach(function (r) { byId[r.id] = r; });
+  var val = function (r, i) { return i === 0 ? r.start : r.v[i - 1]; }; // i: 0 は開始、1〜 は日
+  var all = []; list.forEach(function (r) { all.push(r.start); all = all.concat(r.v); });
+  var lo0 = Math.min.apply(null, all), hi0 = Math.max.apply(null, all), tk = rateTicks(lo0, hi0), lo = tk.lo, hi = tk.hi;
+  var W = 340, H = 230, L = 38, Rt = 10, T = 8, B = 22, nP = days.length + 1;
+  var X = function (i) { return L + (W - L - Rt) * (nP === 1 ? 0.5 : i / (nP - 1)); }, Y = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); };
+  var g = '';
+  for (var gv = lo; gv <= hi; gv += tk.step) g += '<line x1="' + L + '" x2="' + (W - Rt) + '" y1="' + Y(gv).toFixed(1) + '" y2="' + Y(gv).toFixed(1) + '" stroke="var(--line)" stroke-width="1"/><text x="' + (L - 6) + '" y="' + (Y(gv) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + gv + '</text>';
+  // 横軸の文字は4〜5か所だけ
+  var xs = Math.max(1, Math.ceil((nP - 1) / 4));
+  for (var gi = 0; gi < nP; gi += xs) {
+    var lab = gi === 0 ? '開始' : (function (t) { var q = jstParts(t); return q.m + '/' + q.d; })(days[gi - 1].at);
+    g += '<text x="' + X(gi).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (gi === 0 ? 'start' : gi + xs >= nP ? 'end' : 'middle') + '" font-size="11" fill="var(--muted)">' + lab + '</text>';
+  }
+  var pts = function (r) { var a = [r.start].concat(r.v); return a.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' '); };
+  // 灰色の線を先に、色の線を後に（色の線には白い縁）。レート固定の人（参考）は点線
+  var gray = '', hl = '';
+  list.forEach(function (r) { if (!col(r.id)) gray += '<polyline fill="none" stroke="#b9bdb9" stroke-width="1.2"' + (r.fixed ? ' stroke-dasharray="4 3"' : '') + ' points="' + pts(r) + '"/>'; });
+  sel.forEach(function (id) { var r = byId[id]; hl += '<polyline fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" points="' + pts(r) + '"/><polyline class="rtline" data-id="' + esc(id) + '" fill="none" stroke="' + col(id) + '" stroke-width="2.2" stroke-linejoin="round"' + (r.fixed ? ' stroke-dasharray="4 3"' : '') + ' points="' + pts(r) + '"/>'; });
+  // タップした日: 縦の点線と、色の付いた人のその日のレート（高い順）
+  var tip = '';
+  if (rtTip !== null && rtTip < nP) {
+    var ti = rtTip, lx = X(ti) / W * 100;
+    g += '<line x1="' + X(ti).toFixed(1) + '" x2="' + X(ti).toFixed(1) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" stroke-dasharray="2 3"/>';
+    sel.forEach(function (id) { hl += '<circle cx="' + X(ti).toFixed(1) + '" cy="' + Y(val(byId[id], ti)).toFixed(1) + '" r="4" fill="' + col(id) + '" stroke="#fff" stroke-width="2"/>'; });
+    tip = '<div class="rttip" style="' + (lx > 55 ? 'right:' + (100 - lx + 3).toFixed(1) : 'left:' + (lx + 3).toFixed(1)) + '%"><div class="muted">' + (ti === 0 ? '開始' : esc(dayLabel(days[ti - 1].at))) + '</div>' +
+      (sel.length ? sel.slice().sort(function (a, b) { return val(byId[b], ti) - val(byId[a], ti); }).map(function (id) { return '<div><i class="rtkey" style="background:' + col(id) + '"></i>' + esc(byId[id].name) + ' <b>' + val(byId[id], ti) + '</b></div>'; }).join('') : '<div class="muted">名前を選ぶと出ます</div>') + '</div>';
+  }
+  h += '<p class="muted" style="margin-top:-4px">各日の終わりのレートです（日本時間）。名前をタップすると線に色が付きます（' + RT_MAX + '人まで）。グラフをタップするとその日のレートが見られます。' + (list.some(function (r) { return r.fixed; }) ? '点線はレート固定の人の参考レート（変動した場合）です。' : '') + '</p>';
+  h += '<div class="rtchips">' + list.map(function (r) { var c = col(r.id); return '<button data-rtsel="' + esc(r.id) + '" class="' + (c ? 'on' : '') + '"><i class="rtkey" style="background:' + (c || '#c9ccc9') + '"></i>' + esc(r.name) + '</button>'; }).join('') + '</div>';
+  h += '<div class="rtwrap"><svg class="chart" id="rtChart" viewBox="0 0 ' + W + ' ' + H + '" data-n="' + nP + '" data-l="' + L + '" data-r="' + Rt + '" data-w="' + W + '">' + g + gray + hl + '</svg>' + tip + '</div>';
+  // 日ごとの表（新しい日が左、右端が開始。名前は左に固定）
+  var rd = days.map(function (d, i) { return i; }).reverse();
+  h += '<div class="muted" style="margin-top:10px">日ごとのレート（その日の終わり。下はその日の増減と試合数。試合がなかった日は灰色）</div><div class="rttbl"><table><thead><tr><th>名前</th>' +
+    rd.map(function (i) { return '<th>' + esc(dayLabel(days[i].at)) + '</th>'; }).join('') + '<th>開始</th></tr></thead><tbody>' +
+    list.map(function (r) {
+      var c = col(r.id);
+      return '<tr class="' + (c ? 'on' : '') + '"><td data-rtsel="' + esc(r.id) + '"><i class="rtkey" style="background:' + (c || 'transparent') + '"></i>' + esc(r.name) + (r.fixed ? '<small>参考</small>' : '') + '</td>' + rd.map(function (i) {
+        var dv = Math.round((r.v[i] - val(r, i)) * 10) / 10;
+        return r.n[i] ? '<td>' + r.v[i] + '<small>' + (dv === 0 ? '±0' : (dv > 0 ? '+' : '') + dv) + '・' + r.n[i] + '試合</small></td>' : '<td class="idle">' + r.v[i] + '<small>-</small></td>';
+      }).join('') + '<td class="idle">' + r.start + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  return h + '</div>';
+}
+
 /* ---- 成績タブ: 全体成績（全員のスタッツの一覧）と特別賞 ---- */
 function viewAwardsTab() {
-  var h = '<div class="seg stsw"><button data-stsec="all" class="' + (statsSec === 'all' ? 'on' : '') + '">全体成績</button><button data-stsec="awards" class="' + (statsSec === 'awards' ? 'on' : '') + '">特別賞</button></div>';
+  var h = '<div class="seg stsw"><button data-stsec="all" class="' + (statsSec === 'all' ? 'on' : '') + '">全体成績</button><button data-stsec="awards" class="' + (statsSec === 'awards' ? 'on' : '') + '">特別賞</button><button data-stsec="rate" class="' + (statsSec === 'rate' ? 'on' : '') + '">レート推移</button></div>';
+  if (statsSec === 'rate') return h + viewRateAll();
   if (statsSec === 'awards') return h + (viewAwards() || '<div class="card"><h2>特別賞</h2><p class="muted">特別賞は現在表示されていません。</p></div>');
   return h + viewStatsAll();
 }
@@ -1586,6 +1702,12 @@ function viewLog() {
   var h = '<div class="card"><h2>対戦履歴</h2>';
   var list = logList();
   if (!list.length) h += '<p class="muted">まだ試合がありません</p>';
+  // 総試合数: 終わった試合だけ（取り消した試合は数えない）。内訳は個人戦（1vs1）とチーム戦（それ以外）
+  var done = list.filter(function (m) { return m.status === 'done'; });
+  if (done.length) {
+    var sN = done.filter(function (m) { return m.team1.length === 1 && m.team2.length === 1; }).length;
+    h += '<p class="logtotal">総試合数 <b>' + done.length + '</b>試合<span class="muted">（個人戦 ' + sN + '・チーム戦 ' + (done.length - sN) + '）</span></p>';
+  }
   // 1日ごとに区切りを入れる（日本時間の日付。見出しに曜日と試合数）。件数の上限は設けず、大会の最初の日まで出す
   var cnt = {};
   list.forEach(function (m) { var k = dayKey(m.started_at); cnt[k] = (cnt[k] || 0) + 1; });
@@ -1673,8 +1795,7 @@ function viewMe() {
     var pts = [hist[0].rating - hist[0].delta].concat(hist.map(function (x) { return x.rating; }));
     var lo0 = Math.min.apply(null, pts), hi0 = Math.max.apply(null, pts);
     // 目盛り: 10・20・25・50・100 のうち、線が3〜6本になる間隔
-    var span = Math.max(hi0 - lo0, 20), stepV = [10, 20, 25, 50, 100, 200].filter(function (x) { return span / x <= 5; })[0] || 200;
-    var lo = Math.floor(lo0 / stepV) * stepV, hi = Math.ceil(hi0 / stepV) * stepV; if (hi === lo) hi += stepV;
+    var tk = rateTicks(lo0, hi0), stepV = tk.step, lo = tk.lo, hi = tk.hi;
     var W = 340, H = 190, L = 38, Rt = 8, T = 8, B = 22; // 横幅をスマホの画面幅に近くして、目盛りの文字が小さくなりすぎないようにする
     var X = function (i) { return L + (W - L - Rt) * (pts.length === 1 ? 0.5 : i / (pts.length - 1)); };
     var Y = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); };
@@ -2358,6 +2479,11 @@ document.getElementById('main').addEventListener('click', function (e) { var b =
 document.getElementById('main').addEventListener('click', function (e) {
   var b = e.target.closest('[data-stsec]');
   if (b) { statsSec = b.dataset.stsec; store('kamo_stats_sec', statsSec); render(); return; }
+  // 全員のレート推移: 名前で色を付ける・外す（5人目は最初に選んだ人が外れる）、グラフのタップでその日を出す
+  b = e.target.closest('[data-rtsel]');
+  if (b) { rtToggle(b.dataset.rtsel); render(); return; }
+  b = e.target.closest('#rtChart');
+  if (b) { var rc = b.getBoundingClientRect(), cw = +b.dataset.w, cl = +b.dataset.l, cr = +b.dataset.r, cn = +b.dataset.n, cx = (e.clientX - rc.left) / rc.width * cw; rtTip = cn <= 1 ? 0 : Math.max(0, Math.min(cn - 1, Math.round((cx - cl) / (cw - cl - cr) * (cn - 1)))); render(); return; }
   b = e.target.closest('[data-stview]');
   if (b) { statsView = b.dataset.stview; store('kamo_stats_view', statsView); render(); return; }
   b = e.target.closest('[data-stsort]');
