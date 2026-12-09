@@ -119,7 +119,7 @@ details.rtpick > summary .rtcur { margin-left: 4px; color: var(--muted); }
 /* 日付の行は、ページを下にスクロールしても画面上のタブの下に残す（ずらす量 --stoff は JS で入れる。「すべて」の表と同じ） */
 .rttbl thead th { position: sticky; top: var(--stoff, 0px); z-index: 2; box-shadow: inset 0 -1px 0 var(--line); }
 .rttbl thead th:first-child { z-index: 3; }
-.rttbl td.rup small { color: var(--win); font-weight: 700; } .rttbl td.rdown small { color: var(--lose); font-weight: 700; }
+.rttbl td small b { font-weight: 400; } .rttbl td.rup small b { color: var(--win); } .rttbl td.rdown small b { color: var(--lose); } /* 増減の数字だけ色（背景は付けない） */
 .rttbl td small { display: block; font-size: 11px; color: var(--muted); } .rttbl td.idle { color: var(--muted); }
 .rttbl tr.on td:first-child { font-weight: 700; }
 .logtotal { margin: -4px 0 4px; font-size: 14px; } .logtotal b { font-size: 18px; }
@@ -945,16 +945,14 @@ function viewRateAll() {
   h += '<div class="rtwrap"><svg width="' + L + '" height="' + H + '" viewBox="0 0 ' + L + ' ' + H + '">' + ax + '</svg><div class="rtscroll" id="rtScroll"><div class="rtplot" style="width:' + PW + 'px">' +
     '<svg id="rtChart" width="' + PW + '" height="' + H + '" viewBox="0 0 ' + PW + ' ' + H + '" data-n="' + nP + '" data-l="' + PL + '" data-r="' + Rt + '" data-w="' + PW + '">' + g + gray + hl + '</svg>' + tip + '</div></div></div>';
   // 日ごとの表（古い日が左、新しい日が右。名前は左に、日付の行は上に固定。増減で色）
-  h += '<div class="muted" style="margin-top:10px">日ごとのレート（その日の終わり。下はその日の増減と試合数で、上がった日は緑・下がった日は赤。試合がなかった日は灰色）</div><div class="rttbl" id="rtTable"><table><thead><tr><th>名前</th><th>開始</th>' +
+  h += '<div class="muted" style="margin-top:10px">日ごとのレート（その日の終わり。下はその日の増減（上がった日は緑・下がった日は赤）と試合数。試合がなかった日は灰色）</div><div class="rttbl" id="rtTable"><table><thead><tr><th>名前</th><th>開始</th>' +
     days.map(function (d) { return '<th>' + esc(dayLabel(d.at)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
     list.map(function (r) {
       var c = col(r.id);
       return '<tr class="' + (c ? 'on' : '') + '"><td data-rtsel="' + esc(r.id) + '"><i class="rtkey" style="background:' + (c || 'transparent') + '"></i>' + esc(r.name) + (r.fixed ? '<small>参考</small>' : '') + '</td><td class="idle">' + r.start + '</td>' + days.map(function (d, i) {
         if (!r.n[i]) return '<td class="idle">' + r.v[i] + '<small>-</small></td>';
         var dv = Math.round((r.v[i] - val(r, i)) * 10) / 10;
-        // 背景の濃さは増減の大きさで（60 で最も濃い）
-        var a = dv === 0 ? 0 : (0.08 + Math.min(Math.abs(dv) / 60, 1) * 0.27).toFixed(2);
-        return '<td class="' + (dv > 0 ? 'rup' : dv < 0 ? 'rdown' : '') + '"' + (dv ? ' style="background:rgba(' + (dv > 0 ? '31,122,63' : '179,38,30') + ',' + a + ')"' : '') + '>' + r.v[i] + '<small>' + (dv === 0 ? '±0' : (dv > 0 ? '+' : '') + dv) + '・' + r.n[i] + '試合</small></td>';
+        return '<td class="' + (dv > 0 ? 'rup' : dv < 0 ? 'rdown' : '') + '">' + r.v[i] + '<small><b>' + (dv === 0 ? '±0' : (dv > 0 ? '+' : '') + dv) + '</b>・' + r.n[i] + '試合</small></td>';
       }).join('') + '</tr>';
     }).join('') + '</tbody></table></div>';
   return h + '</div>';

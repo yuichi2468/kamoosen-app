@@ -433,6 +433,8 @@ const server = http.createServer((req, res) => {
     const tsc = await page.$eval('#rtTable', x => [x.scrollLeft, x.scrollWidth - x.clientWidth]);
     if (tsc[1] > 0 && Math.abs(tsc[0] - tsc[1]) > 2) throw new Error('表が右端から始まらない: ' + tsc);
     const tone = await page.$$eval('.rttbl tbody td', x => x.map(td => td.className + '|' + (td.querySelector('small') || {}).textContent).filter(t => /^r(up|down)/.test(t)));
+    if (await page.$('.rttbl td[style*=background]')) throw new Error('増減の背景に色が付いている');
+    if (await page.$eval('.rttbl td.rup small b', b => getComputedStyle(b).color) !== 'rgb(31, 122, 63)' || await page.$eval('.rttbl td.rup small', x => getComputedStyle(x).color) === 'rgb(31, 122, 63)') throw new Error('増減の数字だけが緑でない');
     if (!tone.some(t => /^rup\|\+/.test(t)) || !tone.some(t => /^rdown\|-/.test(t)) || tone.some(t => /^rup\|-|^rdown\|\+/.test(t))) throw new Error('増減の色: ' + tone.slice(0, 6));
     // 日付の行は下にスクロールしても画面上のタブの下に残る
     await page.setViewportSize({ width: 390, height: 480 }); // 表が画面より長くなるように
