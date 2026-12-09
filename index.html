@@ -97,15 +97,29 @@ a { color: var(--accent); text-decoration: none; font-weight: 600; }
 /* 成績タブ: 全体成績の表（375px 幅で横スクロールなしで見られるよう、1画面に名前＋5列まで） */
 .seg.stsw { display: flex; margin-bottom: 14px; } .seg.stsw button { flex: 1; white-space: nowrap; }
 /* 成績タブ: 全員のレート推移（名前のボタン・グラフの吹き出し・日ごとの表） */
-.rtchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+details.rtpick { border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; margin: 8px 0; }
+details.rtpick > summary { cursor: pointer; list-style: none; font-size: 14px; }
+details.rtpick > summary::-webkit-details-marker { display: none; }
+details.rtpick > summary::before { content: '▸ '; color: var(--muted); }
+details.rtpick[open] > summary::before { content: '▾ '; }
+details.rtpick > summary .rtcur { margin-left: 4px; color: var(--muted); }
+.rtchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
 .rtchips button { border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 3px 10px; font-size: 13px; color: var(--ink); cursor: pointer; }
 .rtchips button.on { border-color: var(--ink); font-weight: 700; }
 .rtkey { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
-.rtwrap { position: relative; }
+.rtzoom { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 4px 0; font-size: 13px; }
+.rtzoom button { border: 1px solid var(--line); background: var(--card); border-radius: 8px; width: 34px; height: 30px; font-size: 17px; color: var(--ink); cursor: pointer; }
+.rtzoom button:disabled { opacity: .35; cursor: default; }
+.rtwrap { display: flex; } .rtwrap svg { display: block; flex: none; }
+.rtscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; flex: 1; } .rtplot { position: relative; }
 .rttip { position: absolute; top: 4px; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 12px; pointer-events: none; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
-.rttbl { overflow-x: auto; margin: 8px -14px 0; } .rttbl table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.rttbl { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; margin: 8px -14px 0; } .rttbl table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .rttbl th, .rttbl td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; background: var(--card); }
 .rttbl th:first-child, .rttbl td:first-child { position: sticky; left: 0; text-align: left; z-index: 1; border-right: 1px solid var(--line); cursor: pointer; }
+/* 日付の行は、ページを下にスクロールしても画面上のタブの下に残す（ずらす量 --stoff は JS で入れる。「すべて」の表と同じ） */
+.rttbl thead th { position: sticky; top: var(--stoff, 0px); z-index: 2; box-shadow: inset 0 -1px 0 var(--line); }
+.rttbl thead th:first-child { z-index: 3; }
+.rttbl td.rup small { color: var(--win); font-weight: 700; } .rttbl td.rdown small { color: var(--lose); font-weight: 700; }
 .rttbl td small { display: block; font-size: 11px; color: var(--muted); } .rttbl td.idle { color: var(--muted); }
 .rttbl tr.on td:first-child { font-weight: 700; }
 .logtotal { margin: -4px 0 4px; font-size: 14px; } .logtotal b { font-size: 18px; }
@@ -502,7 +516,7 @@ var filter = '';
 var meView = '', meFilter = '';
 var meDayOpen = {}; // 個人タブの直近の試合の日ごとの開閉（選手ID|日付 → 開いているか）
 var statsSec = store('kamo_stats_sec') || 'all'; // 成績タブ: all（全体成績）/ awards（特別賞）/ rate（全員のレート推移）
-var rtSel = null, rtSlot = {}, rtTip = null; // 全員のレート推移: 色を付ける人（選んだ順。端末に覚える。null は未設定）、その人の色の番号（外しても他の人の色は変えない）、タップした日（0 は開始）
+var rtSel = null, rtSlot = {}, rtTip = null, rtZoom = Number(store('kamo_rate_zoom')) || 1, rtPickOpen = store('kamo_rate_pick') === '1', rtScroll = null; // 全員のレート推移: 色を付ける人（選んだ順。端末に覚える。null は未設定）、その人の色の番号（外しても他の人の色は変えない）、タップした日（0 は開始）
 var statsView = store('kamo_stats_view') || 'win', statsSort = { key: 'rank', desc: false }; // 全体成績の表の切り替えと並び
 var rankSort = 'total'; // ランキングの並び（total: 合計順 / rating: レート順）
 var logOpen = {}; // 履歴タブの日ごとの開閉（日付 → 開いているか）
@@ -709,10 +723,12 @@ function render() {
   document.getElementById('ruleBtn').classList.toggle('on', tab === 'rule' && !VIEW_ONLY);
   var html = scoreView ? viewScoreScreen() : ({ rank: viewRank, play: viewPlay, log: viewLog, me: viewMe, awards: viewAwardsTab, admin: viewAdmin, sched: viewSched, live: viewLive, rule: viewRule })[tab]();
   var osw = document.querySelector('.sctwrap.live'), keepY = watchId && osw && osw.scrollTop + osw.clientHeight < osw.scrollHeight - 4 ? osw.scrollTop : null; // 観戦中に上の方を見ていたら、更新しても動かさない
+  rtKeepScroll();
   var ow = document.querySelector('.stwide'), owPos = ow ? [ow.scrollLeft, ow.scrollTop] : null; // 「すべて」の表のスクロール位置（自動更新で左に戻らないように）
   document.getElementById('main').innerHTML = html;
   var nw = document.querySelector('.stwide'); if (nw && owPos) { nw.scrollLeft = owPos[0]; nw.scrollTop = owPos[1]; }
   document.documentElement.style.setProperty('--navh', document.getElementById('tabs').offsetHeight + 'px');
+  rtAfterRender();
   stwideHead();
   var sw = document.querySelector('.sctwrap.live'); if (sw) sw.scrollTop = keepY !== null ? keepY : sw.scrollHeight; // 最新のターンが見えるように
   document.body.classList.toggle('scoring', !!scoringId && tab === 'play'); // スコア入力中は見出しを隠して1画面に収める
@@ -720,9 +736,8 @@ function render() {
 }
 // 「すべて」の表: ページを下にスクロールしたら、見出しをタブの下にずらして見えるようにする
 function stwideHead() {
-  var w = document.querySelector('.stwide'); if (!w) return;
-  var d = document.getElementById('tabs').getBoundingClientRect().bottom - w.getBoundingClientRect().top;
-  w.style.setProperty('--stoff', Math.max(0, Math.round(d)) + 'px');
+  var nb = document.getElementById('tabs').getBoundingClientRect().bottom;
+  document.querySelectorAll('.stwide, .rttbl').forEach(function (w) { w.style.setProperty('--stoff', Math.max(0, Math.round(nb - w.getBoundingClientRect().top)) + 'px'); }); // 全員のレート推移の日ごとの表も同じ
 }
 window.addEventListener('scroll', stwideHead, { passive: true });
 window.addEventListener('resize', stwideHead);
@@ -830,7 +845,7 @@ function viewAwards() {
 }
 /* ---- 成績タブ: 全員のレート推移（履歴の総試合数・全員のレート推移 設計書 4章） ---- */
 var RT_COLORS = ['#257de0', '#f47230', '#00a383', '#b8860b']; // 色を付ける人（選んだ順に 青・オレンジ・緑・金）
-var RT_MAX = 4;
+var RT_MAX = 4, RT_ZOOMS = [1, 1.5, 2, 3, 4]; // グラフの拡大（横の倍率。2倍以上は縦も高くする）
 // レートの目盛り: 10・20・25・50・100 のうち、線が3〜6本になる間隔（個人ページのレート推移と同じ）
 function rateTicks(lo0, hi0) {
   var span = Math.max(hi0 - lo0, 20), step = [10, 20, 25, 50, 100, 200].filter(function (x) { return span / x <= 5; })[0] || 200;
@@ -888,45 +903,71 @@ function viewRateAll() {
   var val = function (r, i) { return i === 0 ? r.start : r.v[i - 1]; }; // i: 0 は開始、1〜 は日
   var all = []; list.forEach(function (r) { all.push(r.start); all = all.concat(r.v); });
   var lo0 = Math.min.apply(null, all), hi0 = Math.max.apply(null, all), tk = rateTicks(lo0, hi0), lo = tk.lo, hi = tk.hi;
-  var W = 340, H = 230, L = 38, Rt = 10, T = 8, B = 22, nP = days.length + 1;
-  var X = function (i) { return L + (W - L - Rt) * (nP === 1 ? 0.5 : i / (nP - 1)); }, Y = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); };
-  var g = '';
-  for (var gv = lo; gv <= hi; gv += tk.step) g += '<line x1="' + L + '" x2="' + (W - Rt) + '" y1="' + Y(gv).toFixed(1) + '" y2="' + Y(gv).toFixed(1) + '" stroke="var(--line)" stroke-width="1"/><text x="' + (L - 6) + '" y="' + (Y(gv) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + gv + '</text>';
-  // 横軸の文字は4〜5か所だけ
-  var xs = Math.max(1, Math.ceil((nP - 1) / 4));
+  // 大きさは画面の px で描く（拡大しても文字の大きさは変えない）。縦の目盛りは左に固定し、グラフだけ横にスクロール
+  var mainEl = document.getElementById('main'), cs = mainEl && getComputedStyle(mainEl);
+  var cardW = mainEl ? mainEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 30 : 330;
+  var z = rtZoom, L = 38, PL = 8, Rt = 12, T = 8, B = 22, H = z >= 2 ? 340 : z > 1 ? 280 : 230, nP = days.length + 1;
+  var PW = Math.max(120, Math.round((cardW - L) * z));
+  var X = function (i) { return PL + (PW - PL - Rt) * (nP === 1 ? 0.5 : i / (nP - 1)); }, Y = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); };
+  var ax = '', g = '';
+  for (var gv = lo; gv <= hi; gv += tk.step) {
+    ax += '<text x="' + (L - 6) + '" y="' + (Y(gv) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + gv + '</text>';
+    g += '<line x1="0" x2="' + PW + '" y1="' + Y(gv).toFixed(1) + '" y2="' + Y(gv).toFixed(1) + '" stroke="var(--line)" stroke-width="1"/>';
+  }
+  // 横軸の文字は 56px 以上あけて間引く（拡大すると増える）
+  var stepPx = nP > 1 ? (PW - PL - Rt) / (nP - 1) : PW, xs = Math.max(1, Math.ceil(56 / stepPx));
   for (var gi = 0; gi < nP; gi += xs) {
     var lab = gi === 0 ? '開始' : (function (t) { var q = jstParts(t); return q.m + '/' + q.d; })(days[gi - 1].at);
-    g += '<text x="' + X(gi).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (gi === 0 ? 'start' : gi + xs >= nP ? 'end' : 'middle') + '" font-size="11" fill="var(--muted)">' + lab + '</text>';
+    g += '<text x="' + X(gi).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (gi === 0 ? 'start' : gi + xs >= nP && z === 1 ? 'end' : 'middle') + '" font-size="11" fill="var(--muted)">' + lab + '</text>';
   }
   var pts = function (r) { var a = [r.start].concat(r.v); return a.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' '); };
   // 灰色の線を先に、色の線を後に（色の線には白い縁）。レート固定の人（参考）は点線
   var gray = '', hl = '';
   list.forEach(function (r) { if (!col(r.id)) gray += '<polyline fill="none" stroke="#b9bdb9" stroke-width="1.2"' + (r.fixed ? ' stroke-dasharray="4 3"' : '') + ' points="' + pts(r) + '"/>'; });
   sel.forEach(function (id) { var r = byId[id]; hl += '<polyline fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" points="' + pts(r) + '"/><polyline class="rtline" data-id="' + esc(id) + '" fill="none" stroke="' + col(id) + '" stroke-width="2.2" stroke-linejoin="round"' + (r.fixed ? ' stroke-dasharray="4 3"' : '') + ' points="' + pts(r) + '"/>'; });
+  if (z > 1 && nP <= 60) sel.forEach(function (id) { var r = byId[id]; [r.start].concat(r.v).forEach(function (v, i) { hl += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="2.5" fill="' + col(id) + '"/>'; }); }); // 拡大したときは日ごとの点も
   // タップした日: 縦の点線と、色の付いた人のその日のレート（高い順）
   var tip = '';
   if (rtTip !== null && rtTip < nP) {
-    var ti = rtTip, lx = X(ti) / W * 100;
-    g += '<line x1="' + X(ti).toFixed(1) + '" x2="' + X(ti).toFixed(1) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" stroke-dasharray="2 3"/>';
-    sel.forEach(function (id) { hl += '<circle cx="' + X(ti).toFixed(1) + '" cy="' + Y(val(byId[id], ti)).toFixed(1) + '" r="4" fill="' + col(id) + '" stroke="#fff" stroke-width="2"/>'; });
-    tip = '<div class="rttip" style="' + (lx > 55 ? 'right:' + (100 - lx + 3).toFixed(1) : 'left:' + (lx + 3).toFixed(1)) + '%"><div class="muted">' + (ti === 0 ? '開始' : esc(dayLabel(days[ti - 1].at))) + '</div>' +
-      (sel.length ? sel.slice().sort(function (a, b) { return val(byId[b], ti) - val(byId[a], ti); }).map(function (id) { return '<div><i class="rtkey" style="background:' + col(id) + '"></i>' + esc(byId[id].name) + ' <b>' + val(byId[id], ti) + '</b></div>'; }).join('') : '<div class="muted">名前を選ぶと出ます</div>') + '</div>';
+    var ti = rtTip, tx = X(ti);
+    g += '<line x1="' + tx.toFixed(1) + '" x2="' + tx.toFixed(1) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" stroke-dasharray="2 3"/>';
+    sel.forEach(function (id) { hl += '<circle cx="' + tx.toFixed(1) + '" cy="' + Y(val(byId[id], ti)).toFixed(1) + '" r="4" fill="' + col(id) + '" stroke="#fff" stroke-width="2"/>'; });
+    tip = '<div class="rttip" style="' + (tx > PW * 0.55 ? 'right:' + Math.round(PW - tx + 8) : 'left:' + Math.round(tx + 8)) + 'px"><div class="muted">' + (ti === 0 ? '開始' : esc(dayLabel(days[ti - 1].at))) + '</div>' +
+      (sel.length ? sel.slice().sort(function (a, b) { return val(byId[b], ti) - val(byId[a], ti); }).map(function (id) { return '<div><i class="rtkey" style="background:' + col(id) + '"></i>' + esc(byId[id].name) + ' <b>' + val(byId[id], ti) + '</b></div>'; }).join('') : '<div class="muted">選手を選ぶと出ます</div>') + '</div>';
   }
-  h += '<p class="muted" style="margin-top:-4px">各日の終わりのレートです（日本時間）。名前をタップすると線に色が付きます（' + RT_MAX + '人まで）。グラフをタップするとその日のレートが見られます。' + (list.some(function (r) { return r.fixed; }) ? '点線はレート固定の人の参考レート（変動した場合）です。' : '') + '</p>';
-  h += '<div class="rtchips">' + list.map(function (r) { var c = col(r.id); return '<button data-rtsel="' + esc(r.id) + '" class="' + (c ? 'on' : '') + '"><i class="rtkey" style="background:' + (c || '#c9ccc9') + '"></i>' + esc(r.name) + '</button>'; }).join('') + '</div>';
-  h += '<div class="rtwrap"><svg class="chart" id="rtChart" viewBox="0 0 ' + W + ' ' + H + '" data-n="' + nP + '" data-l="' + L + '" data-r="' + Rt + '" data-w="' + W + '">' + g + gray + hl + '</svg>' + tip + '</div>';
-  // 日ごとの表（新しい日が左、右端が開始。名前は左に固定）
-  var rd = days.map(function (d, i) { return i; }).reverse();
-  h += '<div class="muted" style="margin-top:10px">日ごとのレート（その日の終わり。下はその日の増減と試合数。試合がなかった日は灰色）</div><div class="rttbl"><table><thead><tr><th>名前</th>' +
-    rd.map(function (i) { return '<th>' + esc(dayLabel(days[i].at)) + '</th>'; }).join('') + '<th>開始</th></tr></thead><tbody>' +
+  h += '<p class="muted" style="margin-top:-4px">各日の終わりのレートです（日本時間）。「選手を選ぶ」で選んだ人（' + RT_MAX + '人まで）の線に色が付きます。グラフをタップするとその日のレートが見られます。＋で拡大すると、グラフを左右にスワイプして見られます。' + (list.some(function (r) { return r.fixed; }) ? '点線はレート固定の人の参考レート（変動した場合）です。' : '') + '</p>';
+  // 選手を選ぶ（開閉できる。閉じているときは色の付いた人を見出しに出す）
+  var cur = sel.map(function (id) { return '<i class="rtkey" style="background:' + col(id) + '"></i>' + esc(byId[id].name); }).join('　');
+  h += '<details class="rtpick" id="rtPick"' + (rtPickOpen ? ' open' : '') + '><summary><b>選手を選ぶ</b><span class="rtcur">' + (cur || 'まだ選んでいません') + '</span></summary>' +
+    '<div class="rtchips">' + list.map(function (r) { var c = col(r.id); return '<button data-rtsel="' + esc(r.id) + '" class="' + (c ? 'on' : '') + '"><i class="rtkey" style="background:' + (c || '#c9ccc9') + '"></i>' + esc(r.name) + '</button>'; }).join('') + '</div></details>';
+  var zi = RT_ZOOMS.indexOf(z);
+  h += '<div class="rtzoom"><span class="muted">拡大 ×' + z + '</span><button data-rtzoom="-1" aria-label="縮小"' + (zi <= 0 ? ' disabled' : '') + '>－</button><button data-rtzoom="1" aria-label="拡大"' + (zi >= RT_ZOOMS.length - 1 ? ' disabled' : '') + '>＋</button></div>';
+  h += '<div class="rtwrap"><svg width="' + L + '" height="' + H + '" viewBox="0 0 ' + L + ' ' + H + '">' + ax + '</svg><div class="rtscroll" id="rtScroll"><div class="rtplot" style="width:' + PW + 'px">' +
+    '<svg id="rtChart" width="' + PW + '" height="' + H + '" viewBox="0 0 ' + PW + ' ' + H + '" data-n="' + nP + '" data-l="' + PL + '" data-r="' + Rt + '" data-w="' + PW + '">' + g + gray + hl + '</svg>' + tip + '</div></div></div>';
+  // 日ごとの表（古い日が左、新しい日が右。名前は左に、日付の行は上に固定。増減で色）
+  h += '<div class="muted" style="margin-top:10px">日ごとのレート（その日の終わり。下はその日の増減と試合数で、上がった日は緑・下がった日は赤。試合がなかった日は灰色）</div><div class="rttbl" id="rtTable"><table><thead><tr><th>名前</th><th>開始</th>' +
+    days.map(function (d) { return '<th>' + esc(dayLabel(d.at)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
     list.map(function (r) {
       var c = col(r.id);
-      return '<tr class="' + (c ? 'on' : '') + '"><td data-rtsel="' + esc(r.id) + '"><i class="rtkey" style="background:' + (c || 'transparent') + '"></i>' + esc(r.name) + (r.fixed ? '<small>参考</small>' : '') + '</td>' + rd.map(function (i) {
+      return '<tr class="' + (c ? 'on' : '') + '"><td data-rtsel="' + esc(r.id) + '"><i class="rtkey" style="background:' + (c || 'transparent') + '"></i>' + esc(r.name) + (r.fixed ? '<small>参考</small>' : '') + '</td><td class="idle">' + r.start + '</td>' + days.map(function (d, i) {
+        if (!r.n[i]) return '<td class="idle">' + r.v[i] + '<small>-</small></td>';
         var dv = Math.round((r.v[i] - val(r, i)) * 10) / 10;
-        return r.n[i] ? '<td>' + r.v[i] + '<small>' + (dv === 0 ? '±0' : (dv > 0 ? '+' : '') + dv) + '・' + r.n[i] + '試合</small></td>' : '<td class="idle">' + r.v[i] + '<small>-</small></td>';
-      }).join('') + '<td class="idle">' + r.start + '</td></tr>';
+        // 背景の濃さは増減の大きさで（60 で最も濃い）
+        var a = dv === 0 ? 0 : (0.08 + Math.min(Math.abs(dv) / 60, 1) * 0.27).toFixed(2);
+        return '<td class="' + (dv > 0 ? 'rup' : dv < 0 ? 'rdown' : '') + '"' + (dv ? ' style="background:rgba(' + (dv > 0 ? '31,122,63' : '179,38,30') + ',' + a + ')"' : '') + '>' + r.v[i] + '<small>' + (dv === 0 ? '±0' : (dv > 0 ? '+' : '') + dv) + '・' + r.n[i] + '試合</small></td>';
+      }).join('') + '</tr>';
     }).join('') + '</tbody></table></div>';
   return h + '</div>';
+}
+// 描いたあと: グラフと表の横スクロールを前の位置に戻す（はじめは右端＝新しい日が見えるように）
+function rtAfterRender() {
+  var sc = document.getElementById('rtScroll'), tb = document.getElementById('rtTable');
+  if (sc) sc.scrollLeft = rtScroll && rtScroll.z === rtZoom ? rtScroll.c : sc.scrollWidth;
+  if (tb) tb.scrollLeft = rtScroll ? rtScroll.t : tb.scrollWidth;
+}
+function rtKeepScroll() {
+  var sc = document.getElementById('rtScroll'), tb = document.getElementById('rtTable');
+  rtScroll = sc || tb ? { z: rtZoom, c: sc ? sc.scrollLeft : 0, t: tb ? tb.scrollLeft : 0 } : null;
 }
 
 /* ---- 成績タブ: 全体成績（全員のスタッツの一覧）と特別賞 ---- */
@@ -2467,6 +2508,7 @@ document.getElementById('main').addEventListener('toggle', function (e) {
   logOpen[d] = e.target.open;
   if (e.target.open && !e.target.querySelector('.hm')) e.target.insertAdjacentHTML('beforeend', logDayCards(d)); // 閉じていた日を開いたら、その日の試合をここで作る
 }, true);
+document.getElementById('main').addEventListener('toggle', function (e) { if (e.target.id === 'rtPick') { rtPickOpen = e.target.open; store('kamo_rate_pick', rtPickOpen ? '1' : '0'); } }, true); // 全員のレート推移の「選手を選ぶ」の開閉を覚える
 document.getElementById('main').addEventListener('toggle', function (e) { var k = e.target.dataset && e.target.dataset.sec; if (k) store('kamo_sec_' + k, e.target.open ? '1' : '0'); }, true);
 // 絞り込み: 入力欄は描き直さず、リスト（選択肢）だけを入れ替える。
 // 画面全体を描き直すと入力欄が作り直され、日本語の変換中の文字が消えたり、スマホのキーボードが閉じたりするため
@@ -2482,6 +2524,8 @@ document.getElementById('main').addEventListener('click', function (e) {
   // 全員のレート推移: 名前で色を付ける・外す（5人目は最初に選んだ人が外れる）、グラフのタップでその日を出す
   b = e.target.closest('[data-rtsel]');
   if (b) { rtToggle(b.dataset.rtsel); render(); return; }
+  b = e.target.closest('[data-rtzoom]');
+  if (b) { var zj = RT_ZOOMS.indexOf(rtZoom) + Number(b.dataset.rtzoom); if (zj >= 0 && zj < RT_ZOOMS.length) { var osc = document.getElementById('rtScroll'), frac = osc && osc.scrollWidth > osc.clientWidth ? (osc.scrollLeft + osc.clientWidth / 2) / osc.scrollWidth : 1; rtZoom = RT_ZOOMS[zj]; store('kamo_rate_zoom', rtZoom); render(); var nsc = document.getElementById('rtScroll'); if (nsc) { nsc.scrollLeft = frac >= 1 ? nsc.scrollWidth : frac * nsc.scrollWidth - nsc.clientWidth / 2; rtScroll = null; } } return; } // 拡大・縮小は見ていた辺りを中心に
   b = e.target.closest('#rtChart');
   if (b) { var rc = b.getBoundingClientRect(), cw = +b.dataset.w, cl = +b.dataset.l, cr = +b.dataset.r, cn = +b.dataset.n, cx = (e.clientX - rc.left) / rc.width * cw; rtTip = cn <= 1 ? 0 : Math.max(0, Math.min(cn - 1, Math.round((cx - cl) / (cw - cl - cr) * (cn - 1)))); render(); return; }
   b = e.target.closest('[data-stview]');

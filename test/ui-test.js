@@ -410,16 +410,39 @@ const server = http.createServer((req, res) => {
   {
     const st = g.api('state').data;
     const top3 = st.ranking.filter(r => !st.players.find(p => p.id === r.player_id).fixed).slice(0, 3).map(r => r.player_id);
+    // 選手を選ぶ欄は最初は閉じていて、見出しに色の付いた人が出る。開いた状態は端末に覚える
+    if (await page.isVisible('.rtchips')) throw new Error('選手を選ぶ欄が最初から開いている');
+    const cur = await page.textContent('#rtPick summary .rtcur');
+    for (const id of top3) if (!cur.includes(st.players.find(p => p.id === id).name)) throw new Error('見出しに選んだ人が無い: ' + cur);
+    await page.click('#rtPick summary');
+    await page.waitForSelector('.rtchips', { state: 'visible' });
+    if (await page.evaluate(() => localStorage.getItem('kamo_rate_pick')) !== '1') throw new Error('開いた状態を覚えていない');
     const on = await page.$$eval('.rtchips button.on', x => x.map(y => y.dataset.rtsel));
     if (JSON.stringify(on.slice().sort()) !== JSON.stringify(top3.slice().sort())) throw new Error('最初の色: ' + on + ' / ' + top3);
     if (await page.$$eval('#rtChart .rtline', x => x.length) !== 3) throw new Error('色の線が3本でない');
-    const rows = await page.$$eval('.rttbl tbody tr', x => x.map(tr => ({ id: tr.children[0].dataset.rtsel, last: tr.children[1].childNodes[0].textContent })));
+    const rows = await page.$$eval('.rttbl tbody tr', x => x.map(tr => ({ id: tr.children[0].dataset.rtsel, last: tr.lastElementChild.childNodes[0].textContent, start: tr.children[1].textContent })));
     if (rows.length !== st.players.length) throw new Error('表の行数: ' + rows.length);
     for (const r of rows) {
       const p = st.players.find(x => x.id === r.id), h = p.fixed ? st.virtual_history[r.id] : st.history[r.id];
       const want = h && h.length ? h[h.length - 1].rating : (p.fixed ? p.virtual_rating : p.rating);
       if (String(want) !== r.last) throw new Error('表の値: ' + r.id + ' ' + r.last + ' / ' + want);
     }
+    // 表は 開始 → 古い日 → 新しい日 の順（左から右）。はじめは右端（新しい日）が見えている。増減で色
+    const heads = await page.$$eval('.rttbl thead th', x => x.map(y => y.textContent));
+    if (heads[0] !== '名前' || heads[1] !== '開始') throw new Error('表の見出し: ' + heads);
+    const tsc = await page.$eval('#rtTable', x => [x.scrollLeft, x.scrollWidth - x.clientWidth]);
+    if (tsc[1] > 0 && Math.abs(tsc[0] - tsc[1]) > 2) throw new Error('表が右端から始まらない: ' + tsc);
+    const tone = await page.$$eval('.rttbl tbody td', x => x.map(td => td.className + '|' + (td.querySelector('small') || {}).textContent).filter(t => /^r(up|down)/.test(t)));
+    if (!tone.some(t => /^rup\|\+/.test(t)) || !tone.some(t => /^rdown\|-/.test(t)) || tone.some(t => /^rup\|-|^rdown\|\+/.test(t))) throw new Error('増減の色: ' + tone.slice(0, 6));
+    // 日付の行は下にスクロールしても画面上のタブの下に残る
+    await page.setViewportSize({ width: 390, height: 480 }); // 表が画面より長くなるように
+    await page.evaluate(() => window.scrollTo(0, document.querySelector('#rtTable').getBoundingClientRect().top + scrollY - document.getElementById('tabs').getBoundingClientRect().bottom + 150));
+    await page.waitForTimeout(100);
+    const stick = await page.evaluate(() => [document.querySelector('#rtTable thead th').getBoundingClientRect().top, document.getElementById('tabs').getBoundingClientRect().bottom]);
+    if (Math.abs(stick[0] - stick[1]) > 2) throw new Error('日付の行が上に残らない: ' + stick + ' ' + await page.evaluate(() => [scrollY, document.documentElement.scrollHeight, innerHeight, document.querySelector('#rtTable').getBoundingClientRect().top, getComputedStyle(document.querySelector('#rtTable')).getPropertyValue('--stoff')]));
+    await page.screenshot({ path: path.join(out, '12d_rate_table_sticky.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => window.scrollTo(0, 0));
     if (!(await page.$('.rttbl td[data-rtsel=A] small'))) throw new Error('王者に「参考」が無い');
     await page.click('.rtchips [data-rtsel=A]');
     if (await page.$eval('#rtChart .rtline[data-id=A]', x => x.getAttribute('stroke-dasharray')) !== '4 3') throw new Error('王者の線が点線でない');
@@ -433,6 +456,14 @@ const server = http.createServer((req, res) => {
     await page.waitForSelector('.rttip');
     if ((await page.$$eval('.rttip i', x => x.length)) !== 3) throw new Error('吹き出しの人数');
     await page.screenshot({ path: path.join(out, '12c_rate_all.png'), fullPage: true });
+    // 拡大: ＋でグラフが広がり、左右にスクロールできる。縦の目盛りは左に残る。－で戻る
+    const w1 = await page.$eval('#rtChart', x => x.getBoundingClientRect().width);
+    await page.click('[data-rtzoom="1"]'); await page.click('[data-rtzoom="1"]');
+    const z2 = await page.evaluate(() => [rtZoom, document.getElementById('rtChart').getBoundingClientRect().width, document.getElementById('rtScroll').scrollWidth > document.getElementById('rtScroll').clientWidth, localStorage.getItem('kamo_rate_zoom')]);
+    if (z2[0] !== 2 || Math.abs(z2[1] - w1 * 2) > 2 || !z2[2] || z2[3] !== '2') throw new Error('拡大: ' + z2 + ' / ' + w1);
+    await page.screenshot({ path: path.join(out, '12e_rate_zoom.png') });
+    await page.click('[data-rtzoom="-1"]'); await page.click('[data-rtzoom="-1"]');
+    if (await page.evaluate(() => rtZoom) !== 1 || !(await page.$('[data-rtzoom="-1"][disabled]'))) throw new Error('縮小で戻らない');
     // 端末に覚える
     await page.evaluate(() => { rtSel = null; render(); }); // 開き直したときと同じ（端末に覚えた分を読む）
     const on2 = await page.$$eval('.rtchips button.on', x => x.map(y => y.dataset.rtsel));
@@ -446,7 +477,7 @@ const server = http.createServer((req, res) => {
       return r.days.map(x => x.k).join(' ') + ' | ' + p2.v.join(',') + ' | ' + p2.n.join(',');
     });
     if (ord !== '2026-12-2 2026-12-9 2026-12-10 | 1500,1492,1492 | 0,1,0') throw new Error('日の並び: ' + ord);
-    await page.evaluate(() => localStorage.removeItem('kamo_rate_sel'));
+    await page.evaluate(() => ['kamo_rate_sel', 'kamo_rate_pick', 'kamo_rate_zoom'].forEach(k => localStorage.removeItem(k)));
     await page.click('nav button[data-tab=awards]'); await page.click('[data-stsec=awards]'); await page.waitForSelector('.award');
   }
   await page.click('.award a[data-me]');
