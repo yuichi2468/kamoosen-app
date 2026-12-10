@@ -59,9 +59,12 @@ const legW = wf => wf ? [N(12), N(5), N(12), N(5), N(12), N(5), N(12), N(5), N(2
   g.api('honsenAdmin', { admin_key: 'k', op: 'walkover', card_id: 'L10', winner: 'P02' });
   // 試合タブ: 青木 vs 石田（L1）を始める
   await page.click('nav button[data-tab=play]');
-  await page.waitForSelector('[data-start=L1]');
+  await page.waitForSelector('.hoshi.play [data-start=L1]');
+  await page.selectOption('#meSel', 'P02');
+  await page.waitForSelector('.hoshi.play tr.hl');
+  if ((await page.$$('.hoshi.play td[data-start=L1]')).length !== 2) throw new Error('対戦表の▶が両側に出ていない');
   await shot('2_play');
-  await page.click('[data-start=L1]');
+  await page.click('.hoshi.play td[data-start=L1] >> nth=0');
   await page.waitForSelector('.chooser');
   if (!(await page.textContent('.chooser')).includes('青木')) throw new Error('先攻・後攻を選ぶ人が予選順位の上の人になっていない');
   if (!(await page.isDisabled('#startBtn'))) throw new Error('先攻を選ぶ前に始められる');
@@ -95,10 +98,23 @@ const legW = wf => wf ? [N(12), N(5), N(12), N(5), N(12), N(5), N(12), N(5), N(2
   await v.goto(base + '/honsen/watch/');
   await v.waitForSelector('.lgtable');
   await v.click('nav button[data-tab=play]');
-  await v.waitForSelector('.cardrow');
+  await v.waitForSelector('.hoshi.play');
   if (await v.$('[data-start]')) throw new Error('観戦用ページに「始める」がある');
   if (await v.isVisible('#adminBtn')) throw new Error('観戦用ページに運営ボタンがある');
   if (viewCalls.some(a => a !== 'honsen' && a !== 'honsenWatch' && a !== 'honsenThrows')) throw new Error('観戦用ページが書き込みの API を呼んだ: ' + viewCalls);
+  // 日程タブ: 青木が 12/15 の 18・19時台を入れる。上野は API で 19・20時台（石田とはもう対戦済み） → 2人とも空いている 19時台が出る
+  g.api('schedSet', { player_id: 'P03', items: [{ date: '2026-12-15', hour: 19 }, { date: '2026-12-15', hour: 20 }], honsen: true, device: 'x' });
+  await page.click('nav button[data-tab=sched]');
+  await page.waitForSelector('#meSel');
+  await page.selectOption('#meSel', 'P01');
+  await page.waitForSelector('[data-sh="2026-12-15 18"]');
+  await page.click('[data-sh="2026-12-15 18"]'); await page.click('[data-sh="2026-12-15 19"]');
+  await page.click('#schSave');
+  await page.waitForFunction(() => !schSaving && !Object.keys(schDraft).length);
+  { const tx = await page.textContent('#main');
+    if (!/上野[\s\S]*12\/15（火）19時台/.test(tx)) throw new Error('2人とも空いている時間が出ていない: ' + tx.slice(0, 400)); }
+  await shot('8_sched');
+  if (await v.$('nav button[data-tab=sched]')) throw new Error('観戦用ページに日程タブがある');
   // タイトル戦: 残りを不戦勝・没収にして確定
   const S = g.api('honsen', {}).data;
   S.cards.filter(c => c.status === 'open').forEach((c, i) => g.api('honsenAdmin', { admin_key: 'k', op: i % 2 ? 'forfeit' : 'walkover', card_id: c.card_id, winner: c.p1 }));

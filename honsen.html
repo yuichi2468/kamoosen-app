@@ -516,6 +516,12 @@ body.viewonly header .sub { padding-right: 0; }
 .hoshi td.p { color: var(--warn); }
 .hoshi td small { display: block; font-weight: 400; font-size: 10px; color: var(--muted); }
 .hoshi td.tap { cursor: pointer; }
+.hoshi.play td { min-width: 31px; height: 38px; }
+.hoshi td.o { color: var(--accent); font-size: 15px; background: var(--accent-soft); }
+.hoshi td.o:active { background: var(--accent); color: var(--accent-ink); }
+.hoshi tr.hl td:not(.self), .hoshi td.hlc { background-color: #fff4d6; }
+.hoshi tr.hl td.o, .hoshi td.o.hlc { background: #fde68a; }
+.hoshi th.hl { background: #fde68a; }
 .cardrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .cardrow:last-child { border-bottom: 0; }
 .cardrow .who { font-size: 15px; }
@@ -534,6 +540,20 @@ body.viewonly header .sub { padding-right: 0; }
 .chooser { background: var(--warn-soft); color: var(--warn); border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 15px; }
 .adminrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .adminrow .who { flex: 1 1 100%; }
+.schopp { border-bottom: 1px solid var(--line); padding: 8px 0; }
+.schopp:last-child { border-bottom: 0; }
+.schopp .gh { display: flex; justify-content: space-between; align-items: baseline; }
+.schday { font-size: 14px; }
+.schday span { display: inline-block; min-width: 5.5em; color: var(--muted); }
+.schrow { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.schd { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+.schhours { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.schh { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 6px 0; font-size: 13px; color: var(--ink); cursor: pointer; }
+.schh.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.schh.chg { box-shadow: 0 0 0 2px #e0b100 inset; }
+.schh:disabled { opacity: .35; cursor: default; }
+.schsave { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 0 2px; background: var(--card); }
+.schsave .btn { flex: 1; }
 </style>
 </head>
 <body>
@@ -549,6 +569,7 @@ body.viewonly header .sub { padding-right: 0; }
   <button data-tab="rank" class="on">順位</button>
   <button data-tab="play">試合</button>
   <button data-tab="title">タイトル戦</button>
+  <button data-tab="sched">日程</button>
   <button data-tab="log">履歴</button>
 </nav>
 <div class="viewbanner" id="viewBanner" hidden>観戦用のページです（見るだけ）・記録は参加者用のアプリで</div>
@@ -581,10 +602,11 @@ var histTbl = {};         // 読み込んだ試合の投擲 { match_id: { loadin
 var scoreSel = null;
 var cancelArm = null;
 var syncing = false, syncTimer = null, startSending = 0;
+var SCH = null, schLoading = false, schDraft = {}, schSaving = false; // 日程タブ: 順位戦の期間の時間割（予選の日程調整と同じ schedule シート）、自分の空き時間の未保存の変更（"日付 時" → true 追加 / false 取り消し）
 
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 
-var VIEW_READ = { honsen: 1, honsenWatch: 1, honsenThrows: 1 };
+var VIEW_READ = { honsen: 1, honsenWatch: 1, honsenThrows: 1, schedule: 1 };
 function call(action, payload) {
   payload = payload || {};
   if (VIEW_ONLY && !VIEW_READ[action]) return Promise.reject(new Error('観戦用のページでは記録できません'));
@@ -774,7 +796,7 @@ function render() {
     ph === 'title' ? 'タイトル戦（' + S.title.wins[0] + '-' + S.title.wins[1] + '）' : 'タイトル戦 終了';
   document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
   document.getElementById('adminBtn').classList.toggle('on', tab === 'admin');
-  var html = scoreView ? viewScoreScreen() : scoringId ? viewScoring() : watchId ? viewWatch() : ({ rank: viewRank, play: viewPlay, title: viewTitle, log: viewLog, admin: viewAdmin })[tab]();
+  var html = scoreView ? viewScoreScreen() : scoringId ? viewScoring() : watchId ? viewWatch() : ({ rank: viewRank, play: viewPlay, title: viewTitle, log: viewLog, admin: viewAdmin, sched: viewSched })[tab]();
   var osw = document.querySelector('.sctwrap.live'), keepY = watchId && osw && osw.scrollTop + osw.clientHeight < osw.scrollHeight - 4 ? osw.scrollTop : null;
   document.getElementById('main').innerHTML = html;
   var sw = document.querySelector('.sctwrap.live'); if (sw) sw.scrollTop = keepY !== null ? keepY : sw.scrollHeight;
@@ -810,27 +832,32 @@ function viewRank() {
   if (API_URL) h += '<p style="text-align:center"><a href="' + (VIEW_ONLY ? '../../watch/' : '../') + '">‹ 予選（レート戦）の記録を見る</a></p>';
   return h;
 }
-function hoshiTable() {
+// 9×9 の対戦表（星取表）。play=true は試合タブ用: 未消化のマスを押すとその対戦を始める、選んだ選手の行・列に色を付ける
+function hoshiTable(play) {
   var lc = S.cards.filter(function (c) { return c.stage === 'league'; });
   if (!lc.length) return '';
   var ids = S.seeds.map(function (s) { return s.id; }), at = {};
   lc.forEach(function (c) { at[c.p1 + '|' + c.p2] = c; at[c.p2 + '|' + c.p1] = c; });
-  var h = '<div class="card"><h2>星取表</h2><div class="hoshi"><table><thead><tr><th class="rowh"></th>' + ids.map(function (id) { return '<th class="colh">' + nm(id) + '</th>'; }).join('') + '</tr></thead><tbody>';
+  var canStart = play && !VIEW_ONLY && leagueOpenNow(), hl = play ? meId : '';
+  var h = '<div class="hoshi' + (play ? ' play' : '') + '"><table><thead><tr><th class="rowh"></th>' + ids.map(function (id) { return '<th class="colh' + (id === hl ? ' hl' : '') + '">' + nm(id) + '</th>'; }).join('') + '</tr></thead><tbody>';
   ids.forEach(function (a) {
-    h += '<tr><th class="rowh">' + nm(a) + '</th>' + ids.map(function (b) {
+    h += '<tr class="' + (a === hl ? 'hl' : '') + '"><th class="rowh' + (a === hl ? ' hl' : '') + '">' + nm(a) + '</th>' + ids.map(function (b) {
+      var x = b === hl && a !== hl ? ' hlc' : '';
       if (a === b) return '<td class="self"></td>';
       var c = at[a + '|' + b];
-      if (!c) return '<td></td>';
+      if (!c) return '<td class="' + x + '"></td>';
       var me1 = c.p1 === a;
-      if (c.status === 'open') return '<td></td>';
-      if (c.status === 'playing') return '<td class="p tap" data-watch="' + esc(c.match_id) + '">試合中</td>';
-      if (c.status === 'forfeit') return '<td class="f">没</td>';
+      if (c.status === 'open') return canStart ? '<td class="o tap' + x + '" data-start="' + esc(c.card_id) + '" aria-label="' + nm(a) + ' 対 ' + nm(b) + 'を始める">▶</td>' : '<td class="' + x + '">' + (play ? '<span class="muted">・</span>' : '') + '</td>';
+      if (c.status === 'playing') return '<td class="p tap' + x + '" data-watch="' + esc(c.match_id) + '">試合中</td>';
+      if (c.status === 'forfeit') return '<td class="f' + x + '">没</td>';
       var win = c.winner === a, sc = c.legs ? (me1 ? c.legs[0] + '-' + c.legs[1] : c.legs[1] + '-' + c.legs[0]) : '';
-      if (c.status === 'walkover') return '<td class="' + (win ? 'w' : 'l') + '">' + (win ? '○' : '×') + '<small>不戦</small></td>';
-      return '<td class="' + (win ? 'w' : 'l') + ' tap" data-sct="' + esc(c.match_id) + '">' + (win ? '○' : '×') + '<small>' + sc + '</small></td>';
+      if (c.status === 'walkover') return '<td class="' + (win ? 'w' : 'l') + x + '">' + (win ? '○' : '×') + '<small>不戦</small></td>';
+      return '<td class="' + (win ? 'w' : 'l') + ' tap' + x + '" data-sct="' + esc(c.match_id) + '">' + (win ? '○' : '×') + '<small>' + sc + '</small></td>';
     }).join('') + '</tr>';
   });
-  return h + '</tbody></table></div><p class="muted" style="font-size:12px;margin:6px 0 0">左の人から見た結果です。○×をタップするとスコア表が見られます。「没」は没収試合、「不戦」は不戦勝・不戦敗です。</p></div>';
+  h += '</tbody></table></div>';
+  if (play) return h + '<p class="muted" style="font-size:12px;margin:6px 0 0">左の人から見た結果です。' + (canStart ? '<b>▶</b> を押すとその対戦を始めます。' : '') + '「試合中」を押すと観戦、○×を押すとスコア表が見られます。「没」は没収試合、「不戦」は不戦勝・不戦敗です。</p>';
+  return '<div class="card"><h2>星取表</h2>' + h + '<p class="muted" style="font-size:12px;margin:6px 0 0">左の人から見た結果です。○×をタップするとスコア表が見られます。「没」は没収試合、「不戦」は不戦勝・不戦敗です。</p></div>';
 }
 function seedCard() {
   var h = '<div class="card"><h2>予選順位' + (S.seeds_confirmed ? '' : ' <span class="badge warn">運営の確定前</span>') + '</h2><p class="muted" style="margin-top:0;font-size:12px">順位戦で1セット目の先攻・後攻を選べるのは予選順位が上の人です。鴨王は参考合計を予選の合計の並びに入れた位置です（同じ値なら鴨王が上）。</p><table><tbody>';
@@ -871,17 +898,13 @@ function viewPlay() {
   var open = lc.filter(function (c) { return c.status === 'open'; });
   var ids = S.seeds.map(function (s) { return s.id; });
   if (meId && ids.indexOf(meId) < 0) meId = '';
-  h += '<div class="card"><h2>順位戦の残りの対戦（' + open.length + '）</h2>';
-  h += '<div class="row" style="margin-bottom:6px"><label class="muted" for="meSel">選手で絞り込む</label> <select id="meSel"><option value="">全員</option>' + ids.map(function (id) { return '<option value="' + esc(id) + '"' + (id === meId ? ' selected' : '') + '>' + nm(id) + '</option>'; }).join('') + '</select></div>';
+  var mine = meId ? open.filter(function (c) { return c.p1 === meId || c.p2 === meId; }).length : null;
+  h += '<div class="card"><h2>順位戦の対戦表</h2>';
+  h += '<div class="row" style="margin-bottom:6px"><label class="muted" for="meSel">自分の行に色を付ける</label> <select id="meSel"><option value="">選ばない</option>' + ids.map(function (id) { return '<option value="' + esc(id) + '"' + (id === meId ? ' selected' : '') + '>' + nm(id) + '</option>'; }).join('') + '</select></div>';
   if (!leagueOpenNow() && !VIEW_ONLY) h += '<div class="warnbox">' + (nowT() < S.settings.league_start_at ? '順位戦は ' + fmt(S.settings.league_start_at) + ' に始まります。' : '順位戦の試合開始は締め切りました（' + fmt(S.settings.league_end_at) + '）。残った対戦は運営が没収試合などにします。') + '</div>';
-  var list = open.filter(function (c) { return !meId || c.p1 === meId || c.p2 === meId; });
-  if (!list.length) h += '<p class="muted" style="margin:0">残りの対戦はありません。</p>';
-  list.forEach(function (c) {
-    h += '<div class="cardrow' + (meId ? ' mine' : '') + '"><div class="who">' + nm(c.p1) + '<small>' + esc(seedLabel(c.p1)) + '</small> vs ' + nm(c.p2) + '<small>' + esc(seedLabel(c.p2)) + '</small></div>' +
-      (VIEW_ONLY ? '' : '<button class="btn small" data-start="' + esc(c.card_id) + '"' + (leagueOpenNow() ? '' : ' disabled') + '>始める</button>') + '</div>';
-  });
+  h += hoshiTable(true);
   var fin = lc.filter(function (c) { return c.status !== 'open' && c.status !== 'playing'; }).length;
-  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">全' + lc.length + '試合のうち ' + fin + '試合が終わっています。</p></div>';
+  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">全' + lc.length + '試合のうち ' + fin + '試合が終わっています（残り ' + open.length + '試合' + (meId ? '、' + nm(meId) + 'さんは残り ' + mine + '試合' : '') + '）。</p></div>';
   return h;
 }
 // 試合を始める画面: 1セット目の先攻を選ぶ
@@ -1139,7 +1162,7 @@ function setupView(m, loc, st) {
 }
 function viewScoring() {
   var mid = scoringId, m = findM(mid), loc = LC[mid];
-  if (!m || !loc) { scoringId = null; return ({ rank: viewRank, play: viewPlay, title: viewTitle, log: viewLog, admin: viewAdmin })[tab](); }
+  if (!m || !loc) { scoringId = null; return ({ rank: viewRank, play: viewPlay, title: viewTitle, log: viewLog, admin: viewAdmin, sched: viewSched })[tab](); }
   var st = molkkyReplay(engineOf(m, loc), loc.throws);
   var h = '<div class="card">';
   h += '<div class="row" style="justify-content:space-between;margin-bottom:8px"><b>' + (st.finished ? '試合終了' : st.leg + 'セット目') + '</b><span class="muted">' +
@@ -1205,6 +1228,82 @@ function scoreTablesAll(st, m) {
   return h ? h + scoreLegend() : '';
 }
 
+/* ---- 日程（順位戦 設計書 第11章）: ① 自分の空き時間を入れる ② 残りの相手ごとに、2人とも空いている時間を出す ---- */
+function loadSched() {
+  if (schLoading) return;
+  schLoading = true;
+  call('schedule', { honsen: true }).then(function (d) { SCH = d; schLoading = false; if (tab === 'sched') render(); })
+    .catch(function (e) { schLoading = false; if (tab === 'sched') { SCH = SCH || { error: e.message || String(e) }; render(); } });
+}
+function schSlotStart(d, h) { return Date.parse(d + 'T' + String(h).padStart(2, '0') + ':00:00+09:00'); }
+function schDayLabel(d) { var t = schSlotStart(d, 12), p = jstParts(t); return p.m + '/' + p.d + '（' + '日月火水木金土'.charAt(p.w) + '）'; }
+function schHas(pid) { var o = {}; (SCH.slots || []).forEach(function (x) { if (x.p === pid) o[x.d + ' ' + x.h] = 1; }); return o; }
+// 続いた時間をまとめる（[10,11,12,18] → 「10〜12時台・18時台」）
+function schRanges(hours) {
+  var out = [], i = 0;
+  hours.sort(function (a, b) { return a - b; });
+  while (i < hours.length) { var j = i; while (j + 1 < hours.length && hours[j + 1] === hours[j] + 1) j++; out.push(hours[i] === hours[j] ? hours[i] + '時台' : hours[i] + '〜' + hours[j] + '時台'); i = j + 1; }
+  return out.join('・');
+}
+function viewSched() {
+  if (!SCH || SCH.error) { if (!SCH) loadSched(); return '<div class="card">' + (SCH && SCH.error ? '日程を読み込めませんでした: ' + esc(SCH.error) : '日程を読み込み中…') + '</div>'; }
+  var ids = S.seeds.map(function (x) { return x.id; });
+  if (meId && ids.indexOf(meId) < 0) meId = '';
+  var h = '<div class="card"><h2>日程</h2><div class="row"><label class="muted" for="meSel">自分の名前</label> <select id="meSel"><option value="">選んでください</option>' + ids.map(function (id) { return '<option value="' + esc(id) + '"' + (id === meId ? ' selected' : '') + '>' + nm(id) + '</option>'; }).join('') + '</select></div>' +
+    '<p class="muted" style="font-size:12px;margin:8px 0 0">① 自分の空いている時間を入れると、② まだ対戦していない相手ごとに、2人とも空いている時間が出ます。連絡はこれまでどおり LINE で。</p></div>';
+  if (!meId) return h;
+  var now = nowT(), mine = schHas(meId);
+  // ② 対戦できる時間
+  var open = S.cards.filter(function (c) { return c.stage === 'league' && c.status === 'open' && (c.p1 === meId || c.p2 === meId); });
+  h += '<div class="card"><h2>② 対戦できる時間</h2>';
+  if (!S.cards.some(function (c) { return c.stage === 'league'; })) h += '<p class="muted" style="margin:0">対戦表はまだできていません。</p>';
+  else if (!open.length) h += '<p class="muted" style="margin:0">残りの対戦はありません。</p>';
+  else {
+    var rows = open.map(function (c) {
+      var opp = c.p1 === meId ? c.p2 : c.p1, theirs = schHas(opp), byDay = {}, n = 0, first = Infinity, oppFuture = 0;
+      (SCH.slots || []).forEach(function (x) {
+        if (x.p !== opp || schSlotStart(x.d, x.h) + 3600000 <= now) return;
+        oppFuture++;
+        if (!mine[x.d + ' ' + x.h]) return;
+        (byDay[x.d] = byDay[x.d] || []).push(x.h); n++; first = Math.min(first, schSlotStart(x.d, x.h));
+      });
+      return { c: c, opp: opp, byDay: byDay, n: n, first: first, oppFuture: oppFuture };
+    }).sort(function (a, b) { return (b.n > 0) - (a.n > 0) || a.first - b.first || seedNo(a.opp) - seedNo(b.opp); });
+    rows.forEach(function (x) {
+      h += '<div class="schopp"><div class="gh"><b>' + nm(x.opp) + '</b><span class="muted">' + (x.n ? x.n + '時間' : '') + '</span></div>';
+      if (x.n) h += Object.keys(x.byDay).sort().map(function (d) { return '<div class="schday"><span>' + schDayLabel(d) + '</span>' + schRanges(x.byDay[d]) + '</div>'; }).join('');
+      else h += '<div class="muted" style="font-size:13px">' + (x.oppFuture ? '2人とも空いている時間はまだありません' : nm(x.opp) + 'さんはまだ日程を入れていません') + '</div>';
+      h += '</div>';
+    });
+  }
+  h += '</div>';
+  // ① 自分の空き時間
+  var hours = []; for (var hh = SCH.day_start; hh <= SCH.day_end; hh++) hours.push(hh);
+  var days = (SCH.dates || []).filter(function (d) { return schSlotStart(d, SCH.day_end) + 3600000 > now; });
+  var nChg = Object.keys(schDraft).length;
+  h += '<div class="card"><h2>① 自分の空いている時間</h2><p class="muted" style="margin-top:0;font-size:12px">時間を押すと緑になります（もう一度押すと外れます）。押したら「保存」を押してください。</p>';
+  if (!days.length) h += '<p class="muted" style="margin:0">順位戦の期間は終わりました。</p>';
+  days.forEach(function (d) {
+    h += '<div class="schrow"><div class="schd">' + schDayLabel(d) + '</div><div class="schhours">' + hours.map(function (hr) {
+      var k = d + ' ' + hr, past = schSlotStart(d, hr) + 3600000 <= now, on = schDraft.hasOwnProperty(k) ? schDraft[k] : !!mine[k];
+      return '<button class="schh' + (on ? ' on' : '') + (schDraft.hasOwnProperty(k) ? ' chg' : '') + '" data-sh="' + esc(k) + '"' + (past || VIEW_ONLY ? ' disabled' : '') + '>' + hr + '</button>';
+    }).join('') + '</div></div>';
+  });
+  if (days.length && !VIEW_ONLY) h += '<div class="schsave"><button class="btn" id="schSave"' + (nChg && !schSaving ? '' : ' disabled') + '>' + (schSaving ? '保存中…' : '保存' + (nChg ? '（' + nChg + '）' : '')) + '</button><button class="btn ghost" id="schUndo"' + (nChg && !schSaving ? '' : ' disabled') + '>元に戻す</button></div>';
+  return h + '</div>';
+}
+function schSave() {
+  var add = [], rem = [];
+  Object.keys(schDraft).forEach(function (k) { var a = k.split(' '), it = { date: a[0], hour: Number(a[1]) }; (schDraft[k] ? add : rem).push(it); });
+  if (!add.length && !rem.length) return;
+  schSaving = true; render();
+  var base = { player_id: meId, honsen: true, device: deviceId() };
+  var p1 = add.length ? call('schedSet', Object.assign({ items: add, place: [], format: 'どちらでも', comment: '', gear: [], skip_existing: true }, base)) : Promise.resolve(null);
+  p1.then(function (d) { if (d) SCH = d; return rem.length ? call('schedLeave', Object.assign({ items: rem }, base)) : null; })
+    .then(function (d) { if (d) SCH = d; schDraft = {}; schSaving = false; render(); toast('保存しました'); })
+    .catch(function (e) { schSaving = false; render(); toast(e.message || String(e), true); });
+}
+
 /* ---- 運営 ---- */
 function viewAdmin() {
   if (!adminKey) return '<div class="card"><h2>運営</h2><p class="muted">運営パスワード（予選と同じ）を入れてください。</p><div class="row"><input type="password" id="adminKey" placeholder="運営パスワード"><button class="btn small" id="adminLogin">開く</button></div></div>';
@@ -1244,16 +1343,21 @@ document.getElementById('reloadBtn').addEventListener('click', function () {
   var b = this;
   if (b.disabled) return;
   b.disabled = true; b.classList.add('busy');
+  if (tab === 'sched') loadSched();
   call('honsen').then(function (d) { S = d; render(); toast('最新の情報にしました'); })
     .catch(function (e) { toast('更新できませんでした: ' + (e.message || e), true); })
     .then(function () { b.disabled = false; b.classList.remove('busy'); });
 });
 document.getElementById('adminBtn').addEventListener('click', function () { scoreView = null; startCard = null; closeWatch(); tab = 'admin'; render(); window.scrollTo(0, 0); });
-document.getElementById('tabs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; scoreView = null; startCard = null; cancelArm = null; closeWatch(); tab = b.dataset.tab; render(); });
-document.getElementById('main').addEventListener('change', function (e) { if (e.target.id === 'meSel') { meId = e.target.value; store('kamo_h_me', meId); render(); } });
+document.getElementById('tabs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; scoreView = null; startCard = null; cancelArm = null; closeWatch(); tab = b.dataset.tab; if (tab === 'sched') loadSched(); render(); });
+document.getElementById('main').addEventListener('change', function (e) { if (e.target.id === 'meSel') { meId = e.target.value; store('kamo_h_me', meId); schDraft = {}; render(); } });
 document.getElementById('main').addEventListener('click', function (e) {
   var scl = e.target.closest('[data-scleg]');
   if (scl) { var lc0 = scoringId && LC[scoringId], wm = !scoringId && curWatch(); scoreSel = { mid: scoringId || watchId, leg: Number(scl.dataset.scleg), len: lc0 ? lc0.throws.length : wm ? (wm.throws || []).length : 0 }; render(); return; }
+  var sh = e.target.closest('[data-sh]');
+  if (sh) { var k0 = sh.dataset.sh, has = !!schHas(meId)[k0], cur = schDraft.hasOwnProperty(k0) ? schDraft[k0] : has; if (!cur === has) delete schDraft[k0]; else schDraft[k0] = !cur; render(); return; }
+  if (e.target.closest('#schSave')) { schSave(); return; }
+  if (e.target.closest('#schUndo')) { schDraft = {}; render(); return; }
   var t = e.target.closest('[data-sct],[data-scback],[data-watch],#watchBack,[data-start],#startBack,[data-sfirst],#startBtn,[data-score],[data-take],[data-takeno],[data-cancel],[data-cancelno],.cancelov,[data-pt],#okThrow,#undoThrow,#confirmEnd,[data-dfirst],#legStart,#closeScore,#forceMine,#reloadServer,#adminLogin,[data-hop]');
   if (!t) return;
   e.preventDefault();
@@ -1314,13 +1418,16 @@ if (VIEW_ONLY) {
   document.querySelector('header h1').textContent = '鴨王戦 本戦（観戦用）';
   document.querySelector('header .hrow').style.display = 'none';
   document.getElementById('viewBanner').hidden = false;
+  var sb = document.querySelector('#tabs [data-tab=sched]'); sb.parentNode.removeChild(sb); // 観戦用ページには日程タブを出さない
 }
 load();
 setInterval(function () {
   if (document.visibilityState !== 'visible' || syncing) return;
   if (scoringId && LC[scoringId] && LC[scoringId].ver > LC[scoringId].sentVer) { queueSync(true); return; }
   if (scoringId || startCard || tab === 'admin' || document.activeElement.matches('input,select')) return;
+  if (tab === 'sched' && (Object.keys(schDraft).length || schSaving)) return; // 空き時間の入力中は書き換えない
   call('honsen').then(function (d) { S = d; render(); }).catch(function () {});
+  if (tab === 'sched') loadSched();
 }, 30000);
 </script>
 </body>
