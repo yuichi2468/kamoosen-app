@@ -105,16 +105,27 @@ const legW = wf => wf ? [N(12), N(5), N(12), N(5), N(12), N(5), N(12), N(5), N(2
   // 日程タブ: 青木が 12/15 の 18・19時台を入れる。上野は API で 19・20時台（石田とはもう対戦済み） → 2人とも空いている 19時台が出る
   g.api('schedSet', { player_id: 'P03', items: [{ date: '2026-12-15', hour: 19 }, { date: '2026-12-15', hour: 20 }], honsen: true, device: 'x' });
   await page.click('nav button[data-tab=sched]');
-  await page.waitForSelector('#meSel');
-  await page.selectOption('#meSel', 'P01');
-  await page.waitForSelector('[data-sh="2026-12-15 18"]');
-  await page.click('[data-sh="2026-12-15 18"]'); await page.click('[data-sh="2026-12-15 19"]');
-  await page.click('#schSave');
-  await page.waitForFunction(() => !schSaving && !Object.keys(schDraft).length);
+  await page.waitForSelector('#schMe');
+  await page.selectOption('#schMe', 'P01');
+  await page.waitForSelector('#schGrid');
+  await page.click('[data-sday="3"]'); // 12/14〜12/16
+  await page.click('#schGrid td[data-sd="2026-12-15"][data-sh="18"]');
+  await page.click('#schGrid td[data-sd="2026-12-15"][data-sh="19"]');
+  await page.click('[data-sselgo]');
+  await page.waitForSelector('[data-splace]');
+  if (await page.$('[data-sformat]')) throw new Error('本戦の日程に希望形式が出ている');
+  await page.click('[data-splace="高原"]');
+  await page.click('[data-sgear="set"][data-son="1"]');
+  await shot('9_sched_form');
+  await page.click('[data-ssave]');
+  await page.waitForFunction(() => !schForm && SCH.slots.some(x => x.p === 'P01'));
+  { const sl = await page.evaluate(() => SCH.slots.filter(x => x.p === 'P01'));
+    if (sl.length !== 2 || sl[0].place !== '高原' || sl[0].gear !== 'set') throw new Error('場所・セットが保存されていない: ' + JSON.stringify(sl)); }
   { const tx = await page.textContent('#main');
-    if (!/上野[\s\S]*12\/15（火）19時台/.test(tx)) throw new Error('2人とも空いている時間が出ていない: ' + tx.slice(0, 400)); }
+    if (!/対戦できる時間[\s\S]*上野[\s\S]*12\/15\(火\) 19時台/.test(tx)) throw new Error('2人とも空いている時間が出ていない: ' + tx.slice(0, 600)); }
   await shot('8_sched');
   if (await v.$('nav button[data-tab=sched]')) throw new Error('観戦用ページに日程タブがある');
+  if (await page.isVisible('nav button[data-tab=title]')) throw new Error('順位戦の確定前にタイトル戦タブが出ている');
   // タイトル戦: 残りを不戦勝・没収にして確定
   const S = g.api('honsen', {}).data;
   S.cards.filter(c => c.status === 'open').forEach((c, i) => g.api('honsenAdmin', { admin_key: 'k', op: i % 2 ? 'forfeit' : 'walkover', card_id: c.card_id, winner: c.p1 }));
