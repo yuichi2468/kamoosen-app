@@ -416,7 +416,7 @@ const server = http.createServer((req, res) => {
     for (const id of top3) if (!cur.includes(st.players.find(p => p.id === id).name)) throw new Error('見出しに選んだ人が無い: ' + cur);
     await page.click('#rtPick summary');
     await page.waitForSelector('.rtchips', { state: 'visible' });
-    if (await page.evaluate(() => localStorage.getItem('kamo_rate_pick')) !== '1') throw new Error('開いた状態を覚えていない');
+    await page.waitForFunction(() => localStorage.getItem('kamo_rate_pick') === '1', null, { timeout: 3000 }).catch(() => { throw new Error('開いた状態を覚えていない'); }); // toggle は少し遅れて届く
     const on = await page.$$eval('.rtchips button.on', x => x.map(y => y.dataset.rtsel));
     if (JSON.stringify(on.slice().sort()) !== JSON.stringify(top3.slice().sort())) throw new Error('最初の色: ' + on + ' / ' + top3);
     if (await page.$$eval('#rtChart .rtline', x => x.length) !== 3) throw new Error('色の線が3本でない');
@@ -524,6 +524,72 @@ const server = http.createServer((req, res) => {
   const aChart = await page.$eval('details[data-sec=chart] summary', x => x.textContent);
   if (!aChart.includes('参考')) throw new Error('A のレート推移に参考の表示が無い: ' + aChart);
   await page.screenshot({ path: path.join(out, '16_me_A.png'), fullPage: true });
+  // レート推移の再生（個人ページ_レート推移の再生 設計書）
+  {
+    const openPlay = async (pid) => {
+      await page.selectOption('#meView', pid);
+      if (!(await page.$eval('details[data-sec=chart]', d => d.open))) await page.click('details[data-sec=chart] summary');
+      await page.click('[data-pl=open]');
+      await page.waitForSelector('#plChart');
+    };
+    for (const pid of ['P01', 'A']) {
+      await openPlay(pid);
+      const st = await page.evaluate(() => [PL.on, PL.i, PL.D.N]);
+      if (!st[0] || st[1] !== 0) throw new Error('再生が最初から始まらない: ' + st);
+      // 1試合ずつ: カードの相手・勝敗・前後のレートが記録と合う。取り消した試合は入らない
+      const bad = await page.evaluate((pid) => {
+        const p = P(pid), h = (p.fixed ? S.virtual_history : S.history)[pid], errs = [];
+        const done = S.matches.filter(m => m.status === 'done' && m.team1.concat(m.team2).includes(pid));
+        if (PL.D.N !== h.length || PL.D.N !== done.length) errs.push('試合数 ' + PL.D.N + ' / ' + h.length + ' / ' + done.length);
+        for (let k = 1; k <= h.length; k++) {
+          plSeek(k);
+          const x = h[k - 1], m = S.matches.find(mm => mm.id === x.match_id), my = m.team1.includes(pid) ? 1 : 2, t = document.getElementById('plCard').textContent;
+          const opp = (my === 1 ? m.team2 : m.team1).map(o => P(o).name);
+          if (!t.includes((Math.round((x.rating - x.delta) * 10) / 10) + ' → ' + x.rating)) errs.push(k + ': 前後のレート ' + t);
+          if (!opp.every(nm => t.includes(nm))) errs.push(k + ': 相手 ' + t);
+          if (!t.includes(m.winner === my ? '○勝' : '●負')) errs.push(k + ': 勝敗 ' + t);
+          if (p.fixed && !t.includes('参考')) errs.push(k + ': 参考 ' + t);
+          if (document.getElementById('plCount').textContent !== k + ' / ' + h.length + '試合') errs.push(k + ': 試合数の表示');
+          if (Number(document.getElementById('plSeek').value) !== k) errs.push(k + ': シークバー');
+        }
+        return errs;
+      }, pid);
+      if (bad.length) throw new Error('再生のカード(' + pid + '): ' + bad.join(' | '));
+      // 1試合戻る・進む・最初から
+      await page.click('[data-pl=first]'); await page.click('[data-pl=next]');
+      if (await page.evaluate(() => plCur()) !== 1) throw new Error('1試合進むが効かない');
+      await page.click('[data-pl=prev]');
+      if (await page.evaluate(() => plCur()) !== 0) throw new Error('1試合戻るが効かない');
+      // 速さを覚える。最後まで再生すると止まり、まとめが出る
+      await page.click('[data-plspeed="4"]');
+      if (await page.evaluate(() => localStorage.getItem('kamo_play_speed')) !== '4') throw new Error('速さを覚えていない');
+      await page.click('[data-pl=toggle]');
+      await page.evaluate(() => render()); // 再生中に描き直しても続く
+      if (!(await page.evaluate(() => PL && PL.on && !!document.getElementById('plChart')))) throw new Error('描き直したら再生が止まった');
+      await page.waitForFunction(() => PL && PL.done, null, { timeout: 10000 });
+      const sum = await page.textContent('#plCard');
+      if (!/まとめ/.test(sum) || !/最高/.test(sum) || !/最低/.test(sum) || !/\d+試合 \d+勝\d+敗/.test(sum)) throw new Error('まとめ: ' + sum);
+      if (pid === 'P01') await page.screenshot({ path: path.join(out, '16b_me_play_end.png'), fullPage: true });
+      await page.click('[data-pl=close]');
+      if (await page.$('#plChart') || !(await page.$('details[data-sec=chart] .plstart'))) throw new Error('閉じたら元のグラフに戻らない');
+    }
+    // 日が変わるところ: 前の日の最後に「この日」、次の日の最初に区切り
+    const dd = await page.evaluate(() => {
+      const keep = S.history; S.history = JSON.parse(JSON.stringify(keep)); S.history.P01[1].at += 86400000;
+      const D = playFrames('P01'); S.history = keep;
+      return [D.fr[0].newDay, D.fr[1].newDay, !!D.fr[0].dayEnd, D.fr[0].dayEnd && D.fr[0].dayEnd.n];
+    });
+    if (dd.join() !== 'true,true,true,1') throw new Error('日の区切り: ' + dd);
+    // ほかのタブに移ると再生をやめる
+    await openPlay('P01');
+    await page.click('nav button[data-tab=log]');
+    if (await page.evaluate(() => PL !== null)) throw new Error('タブを移っても再生が残る');
+    await page.click('nav button[data-tab=me]');
+    if (await page.$('#plChart')) throw new Error('戻ったら再生の画面が残っている');
+    await page.evaluate(() => localStorage.removeItem('kamo_play_speed'));
+    await page.selectOption('#meView', 'A');
+    console.log('rate play ok');
+  }
   // 運営画面で参考レートを非表示にすると、個人ページから消える
   await page.click('#adminBtn');
   await page.waitForSelector('#virtualToggle');
