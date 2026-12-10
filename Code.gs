@@ -1229,7 +1229,7 @@ function handle_(action, p) {
       started_at: toTime_(wm.started_at), throws: wm.scoring === 'throws' ? wm.throwList : [], leg_orders: wm.legOrders } };
   }
   if (/^honsen/.test(action)) return honsenHandle_(action, p); // 本戦（順位戦・タイトル戦。順位戦 設計書）
-  if (action === 'schedule') return scheduleState_(); // 日程タブ（読み取りのみ。日程調整 設計書）
+  if (action === 'schedule') return scheduleState_(!!p.honsen); // 日程タブ（読み取りのみ。日程調整 設計書）
   if (action === 'schedSet' || action === 'schedLeave') {
     var slock = LockService.getScriptLock();
     slock.waitLock(20000);
@@ -1951,9 +1951,10 @@ function schedDate_(v) {
 }
 
 /** 設定から、日程の期間（日付の一覧）と時間帯を出す */
-function schedConfig_(cfg) {
+function schedConfig_(cfg, honsen) {
   var from = num_(cfg.sched_day_start, 7), to = num_(cfg.sched_day_end, 20);
   var start = toTime_(cfg.start_at), end = toTime_(cfg.end_at);
+  if (honsen) { var hp = honsenPeriods_(cfg); start = hp.league_start_at; end = hp.league_end_at; } // 本戦アプリの日程タブは順位戦の期間（順位戦 設計書 第11章）
   var dates = [];
   if (!isNaN(start) && !isNaN(end) && end > start) {
     var d0 = jstParts_(start).date, d1 = jstParts_(end - 1).date;
@@ -2015,8 +2016,8 @@ function readSchedule_() {
 }
 
 /** 日程タブに渡すデータ */
-function scheduleState_() {
-  var cfg = readSettings_(), sc = schedConfig_(cfg), inRange = {};
+function scheduleState_(honsen) {
+  var cfg = readSettings_(), sc = schedConfig_(cfg, honsen), inRange = {};
   sc.dates.forEach(function (d) { inRange[d] = 1; });
   return {
     now: Date.now(),
@@ -2036,7 +2037,7 @@ function scheduleState_() {
  *  schedLeave: p = { player_id, items: [{date, hour}] }
  */
 function applySchedule(action, rows, p, players, cfg, now, device) {
-  var sc = schedConfig_(cfg);
+  var sc = schedConfig_(cfg, !!p.honsen);
   var pid = String(p.player_id || '').trim();
   var pl = players.filter(function (x) { return x.player_id === pid; })[0];
   if (!pl) throw new Error('選手が見つかりません。名前を選び直してください');
@@ -2140,14 +2141,14 @@ function writeScheduleRows_(sh, head, rows) {
 /** 参加の登録・取り消し（シートを書き換える） */
 function schedWrite_(action, p) {
   var cfg = readSettings_(), players = readPlayers_();
-  if (!schedVisible_(cfg)) throw new Error('日程は運営が非表示にしています');
+  if (!p.honsen && !schedVisible_(cfg)) throw new Error('日程は運営が非表示にしています'); // 本戦アプリの日程タブは予選の表示設定に関係なく使える
   var device = deviceLabel_(p.device);
   var sh = schedSheet_(), before = readScheduleRaw_();
   var res = applySchedule(action, before, p, players, cfg, Date.now(), device);
   writeScheduleRows_(sh[0], sh[1], res.rows);
   var items = (p.items || []).map(function (it) { return schedDate_(it.date).slice(5) + ' ' + it.hour; });
   log_(action, device, { player_id: p.player_id, items: items.join(','), added: res.added, updated: res.updated, removed: res.removed, skipped: res.skipped });
-  var st = scheduleState_();
+  var st = scheduleState_(!!p.honsen);
   st.result = { added: res.added, updated: res.updated, removed: res.removed, skipped: res.skipped };
   return st;
 }

@@ -1215,6 +1215,18 @@ t('順位: すべて同じなら予選順位', () => {
     eq(r.data.cards.filter(c => c.status === 'none').map(c => c.card_id), ['T4', 'T5']);
     eq(g.api('honsenStart', { card_id: 'T4', device: 'd1' }).ok, false);
   });
+  t('本戦の日程: 順位戦の期間の日に登録できる（予選の日程タブは予選の期間のまま）', () => {
+    const g = mkH();
+    const it = [{ date: '2026-12-15', hour: 18 }, { date: '2026-12-15', hour: 19 }];
+    let r = g.api('schedSet', { player_id: 'p1', items: it, honsen: true, device: 'd' });
+    eq(r.ok, true, r.error);
+    eq(r.data.dates[0], '2026-12-10'); eq(r.data.dates[r.data.dates.length - 1], '2026-12-23');
+    eq(r.data.slots.length, 2);
+    eq(g.api('schedSet', { player_id: 'p1', items: it, device: 'd' }).ok, false); // 予選の期間外
+    eq(g.api('schedule', {}).data.slots.length, 0);
+    r = g.api('schedLeave', { player_id: 'p1', items: [it[0]], honsen: true, device: 'd' });
+    eq(r.data.slots.length, 1);
+  });
   t('本戦: 5試合目の先攻は順位戦1位（p1）', () => {
     const cards = [1, 2, 3, 4, 5].map(n => ({ card_id: 'T' + n, stage: 'title', game_no: n, p1: 'x', p2: 'y' }));
     const r = G.computeHonsen(cards, [], ['x', 'y'], {});

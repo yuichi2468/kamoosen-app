@@ -102,6 +102,19 @@ const legW = wf => wf ? [N(12), N(5), N(12), N(5), N(12), N(5), N(12), N(5), N(2
   if (await v.$('[data-start]')) throw new Error('観戦用ページに「始める」がある');
   if (await v.isVisible('#adminBtn')) throw new Error('観戦用ページに運営ボタンがある');
   if (viewCalls.some(a => a !== 'honsen' && a !== 'honsenWatch' && a !== 'honsenThrows')) throw new Error('観戦用ページが書き込みの API を呼んだ: ' + viewCalls);
+  // 日程タブ: 青木が 12/15 の 18・19時台を入れる。上野は API で 19・20時台（石田とはもう対戦済み） → 2人とも空いている 19時台が出る
+  g.api('schedSet', { player_id: 'P03', items: [{ date: '2026-12-15', hour: 19 }, { date: '2026-12-15', hour: 20 }], honsen: true, device: 'x' });
+  await page.click('nav button[data-tab=sched]');
+  await page.waitForSelector('#meSel');
+  await page.selectOption('#meSel', 'P01');
+  await page.waitForSelector('[data-sh="2026-12-15 18"]');
+  await page.click('[data-sh="2026-12-15 18"]'); await page.click('[data-sh="2026-12-15 19"]');
+  await page.click('#schSave');
+  await page.waitForFunction(() => !schSaving && !Object.keys(schDraft).length);
+  { const tx = await page.textContent('#main');
+    if (!/上野[\s\S]*12\/15（火）19時台/.test(tx)) throw new Error('2人とも空いている時間が出ていない: ' + tx.slice(0, 400)); }
+  await shot('8_sched');
+  if (await v.$('nav button[data-tab=sched]')) throw new Error('観戦用ページに日程タブがある');
   // タイトル戦: 残りを不戦勝・没収にして確定
   const S = g.api('honsen', {}).data;
   S.cards.filter(c => c.status === 'open').forEach((c, i) => g.api('honsenAdmin', { admin_key: 'k', op: i % 2 ? 'forfeit' : 'walkover', card_id: c.card_id, winner: c.p1 }));
