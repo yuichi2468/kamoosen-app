@@ -516,6 +516,12 @@ body.viewonly header .sub { padding-right: 0; }
 .hoshi td.p { color: var(--warn); }
 .hoshi td small { display: block; font-weight: 400; font-size: 10px; color: var(--muted); }
 .hoshi td.tap { cursor: pointer; }
+.hoshi.play td { min-width: 31px; height: 38px; }
+.hoshi td.o { color: var(--accent); font-size: 15px; background: var(--accent-soft); }
+.hoshi td.o:active { background: var(--accent); color: var(--accent-ink); }
+.hoshi tr.hl td:not(.self), .hoshi td.hlc { background-color: #fff4d6; }
+.hoshi tr.hl td.o, .hoshi td.o.hlc { background: #fde68a; }
+.hoshi th.hl { background: #fde68a; }
 .cardrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .cardrow:last-child { border-bottom: 0; }
 .cardrow .who { font-size: 15px; }
@@ -810,27 +816,32 @@ function viewRank() {
   if (API_URL) h += '<p style="text-align:center"><a href="' + (VIEW_ONLY ? '../../watch/' : '../') + '">‹ 予選（レート戦）の記録を見る</a></p>';
   return h;
 }
-function hoshiTable() {
+// 9×9 の対戦表（星取表）。play=true は試合タブ用: 未消化のマスを押すとその対戦を始める、選んだ選手の行・列に色を付ける
+function hoshiTable(play) {
   var lc = S.cards.filter(function (c) { return c.stage === 'league'; });
   if (!lc.length) return '';
   var ids = S.seeds.map(function (s) { return s.id; }), at = {};
   lc.forEach(function (c) { at[c.p1 + '|' + c.p2] = c; at[c.p2 + '|' + c.p1] = c; });
-  var h = '<div class="card"><h2>星取表</h2><div class="hoshi"><table><thead><tr><th class="rowh"></th>' + ids.map(function (id) { return '<th class="colh">' + nm(id) + '</th>'; }).join('') + '</tr></thead><tbody>';
+  var canStart = play && !VIEW_ONLY && leagueOpenNow(), hl = play ? meId : '';
+  var h = '<div class="hoshi' + (play ? ' play' : '') + '"><table><thead><tr><th class="rowh"></th>' + ids.map(function (id) { return '<th class="colh' + (id === hl ? ' hl' : '') + '">' + nm(id) + '</th>'; }).join('') + '</tr></thead><tbody>';
   ids.forEach(function (a) {
-    h += '<tr><th class="rowh">' + nm(a) + '</th>' + ids.map(function (b) {
+    h += '<tr class="' + (a === hl ? 'hl' : '') + '"><th class="rowh' + (a === hl ? ' hl' : '') + '">' + nm(a) + '</th>' + ids.map(function (b) {
+      var x = b === hl && a !== hl ? ' hlc' : '';
       if (a === b) return '<td class="self"></td>';
       var c = at[a + '|' + b];
-      if (!c) return '<td></td>';
+      if (!c) return '<td class="' + x + '"></td>';
       var me1 = c.p1 === a;
-      if (c.status === 'open') return '<td></td>';
-      if (c.status === 'playing') return '<td class="p tap" data-watch="' + esc(c.match_id) + '">試合中</td>';
-      if (c.status === 'forfeit') return '<td class="f">没</td>';
+      if (c.status === 'open') return canStart ? '<td class="o tap' + x + '" data-start="' + esc(c.card_id) + '" aria-label="' + nm(a) + ' 対 ' + nm(b) + 'を始める">▶</td>' : '<td class="' + x + '">' + (play ? '<span class="muted">・</span>' : '') + '</td>';
+      if (c.status === 'playing') return '<td class="p tap' + x + '" data-watch="' + esc(c.match_id) + '">試合中</td>';
+      if (c.status === 'forfeit') return '<td class="f' + x + '">没</td>';
       var win = c.winner === a, sc = c.legs ? (me1 ? c.legs[0] + '-' + c.legs[1] : c.legs[1] + '-' + c.legs[0]) : '';
-      if (c.status === 'walkover') return '<td class="' + (win ? 'w' : 'l') + '">' + (win ? '○' : '×') + '<small>不戦</small></td>';
-      return '<td class="' + (win ? 'w' : 'l') + ' tap" data-sct="' + esc(c.match_id) + '">' + (win ? '○' : '×') + '<small>' + sc + '</small></td>';
+      if (c.status === 'walkover') return '<td class="' + (win ? 'w' : 'l') + x + '">' + (win ? '○' : '×') + '<small>不戦</small></td>';
+      return '<td class="' + (win ? 'w' : 'l') + ' tap' + x + '" data-sct="' + esc(c.match_id) + '">' + (win ? '○' : '×') + '<small>' + sc + '</small></td>';
     }).join('') + '</tr>';
   });
-  return h + '</tbody></table></div><p class="muted" style="font-size:12px;margin:6px 0 0">左の人から見た結果です。○×をタップするとスコア表が見られます。「没」は没収試合、「不戦」は不戦勝・不戦敗です。</p></div>';
+  h += '</tbody></table></div>';
+  if (play) return h + '<p class="muted" style="font-size:12px;margin:6px 0 0">左の人から見た結果です。' + (canStart ? '<b>▶</b> を押すとその対戦を始めます。' : '') + '「試合中」を押すと観戦、○×を押すとスコア表が見られます。「没」は没収試合、「不戦」は不戦勝・不戦敗です。</p>';
+  return '<div class="card"><h2>星取表</h2>' + h + '<p class="muted" style="font-size:12px;margin:6px 0 0">左の人から見た結果です。○×をタップするとスコア表が見られます。「没」は没収試合、「不戦」は不戦勝・不戦敗です。</p></div>';
 }
 function seedCard() {
   var h = '<div class="card"><h2>予選順位' + (S.seeds_confirmed ? '' : ' <span class="badge warn">運営の確定前</span>') + '</h2><p class="muted" style="margin-top:0;font-size:12px">順位戦で1セット目の先攻・後攻を選べるのは予選順位が上の人です。鴨王は参考合計を予選の合計の並びに入れた位置です（同じ値なら鴨王が上）。</p><table><tbody>';
@@ -871,17 +882,13 @@ function viewPlay() {
   var open = lc.filter(function (c) { return c.status === 'open'; });
   var ids = S.seeds.map(function (s) { return s.id; });
   if (meId && ids.indexOf(meId) < 0) meId = '';
-  h += '<div class="card"><h2>順位戦の残りの対戦（' + open.length + '）</h2>';
-  h += '<div class="row" style="margin-bottom:6px"><label class="muted" for="meSel">選手で絞り込む</label> <select id="meSel"><option value="">全員</option>' + ids.map(function (id) { return '<option value="' + esc(id) + '"' + (id === meId ? ' selected' : '') + '>' + nm(id) + '</option>'; }).join('') + '</select></div>';
+  var mine = meId ? open.filter(function (c) { return c.p1 === meId || c.p2 === meId; }).length : null;
+  h += '<div class="card"><h2>順位戦の対戦表</h2>';
+  h += '<div class="row" style="margin-bottom:6px"><label class="muted" for="meSel">自分の行に色を付ける</label> <select id="meSel"><option value="">選ばない</option>' + ids.map(function (id) { return '<option value="' + esc(id) + '"' + (id === meId ? ' selected' : '') + '>' + nm(id) + '</option>'; }).join('') + '</select></div>';
   if (!leagueOpenNow() && !VIEW_ONLY) h += '<div class="warnbox">' + (nowT() < S.settings.league_start_at ? '順位戦は ' + fmt(S.settings.league_start_at) + ' に始まります。' : '順位戦の試合開始は締め切りました（' + fmt(S.settings.league_end_at) + '）。残った対戦は運営が没収試合などにします。') + '</div>';
-  var list = open.filter(function (c) { return !meId || c.p1 === meId || c.p2 === meId; });
-  if (!list.length) h += '<p class="muted" style="margin:0">残りの対戦はありません。</p>';
-  list.forEach(function (c) {
-    h += '<div class="cardrow' + (meId ? ' mine' : '') + '"><div class="who">' + nm(c.p1) + '<small>' + esc(seedLabel(c.p1)) + '</small> vs ' + nm(c.p2) + '<small>' + esc(seedLabel(c.p2)) + '</small></div>' +
-      (VIEW_ONLY ? '' : '<button class="btn small" data-start="' + esc(c.card_id) + '"' + (leagueOpenNow() ? '' : ' disabled') + '>始める</button>') + '</div>';
-  });
+  h += hoshiTable(true);
   var fin = lc.filter(function (c) { return c.status !== 'open' && c.status !== 'playing'; }).length;
-  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">全' + lc.length + '試合のうち ' + fin + '試合が終わっています。</p></div>';
+  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">全' + lc.length + '試合のうち ' + fin + '試合が終わっています（残り ' + open.length + '試合' + (meId ? '、' + nm(meId) + 'さんは残り ' + mine + '試合' : '') + '）。</p></div>';
   return h;
 }
 // 試合を始める画面: 1セット目の先攻を選ぶ
