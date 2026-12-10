@@ -22,7 +22,10 @@ var SHEET = {
   awards: 'awards',
   extra_bonus: 'extra_bonus',
   schedule: 'schedule',
-  stats: 'stats'
+  stats: 'stats',
+  honsen_cards: 'honsen_cards',
+  honsen_matches: 'honsen_matches',
+  honsen_throws: 'honsen_throws'
 };
 
 var HEADERS = {
@@ -44,6 +47,11 @@ var HEADERS = {
                  'singles_throws', 'singles_hits', 'singles_hit_rate', 'lose_avg', 'lose_sets', 'updated_at'],
   awards: ['award', 'rank', 'player_id', 'name', 'value', 'detail', 'updated_at'],
   extra_bonus: ['player_id', 'name', 'wins', 'wins_pt', 'partners', 'partners_pt', 'opponents', 'opponents_pt', 'rookie_pt', 'total', 'applied', 'updated_at'],
+  // 本戦（順位戦・タイトル戦。順位戦 設計書 6.2）
+  honsen_cards: ['card_id', 'stage', 'game_no', 'p1', 'p2', 'result', 'winner', 'note'],
+  honsen_matches: ['match_id', 'card_id', 'started_at', 'ended_at', 'p1', 'p2', 'first_team', 'leg3_first', 'leg_orders', 'throws_json', 'rev', 'scorer',
+                   'status', 'winner', 'legs1', 'legs2', 'score1', 'score2', 'started_by', 'entered_by', 'note'],
+  honsen_throws: ['match_id', 'leg', 'seq', 'team', 'player_id', 'kind', 'pins', 'points', 'score_after', 'miss_streak', 'event'],
   schedule: ['player_id', 'date', 'hour', 'place', 'place_other', 'format', 'comment', 'created_at', 'updated_at', 'device', 'gear', 'via'],
   // 全員のスタッツ（見るだけの表。1行目にグループ名、2行目に項目名を出す。全員のスタッツ 設計書）
   stats: ['順位', '名前', '合計', '8位との差', 'レート', 'ボーナス', '最低条件', '通過圏',
@@ -97,7 +105,14 @@ var DEFAULT_SETTINGS = [
   ['sched_day_end', 20, '日程: 時間割の最後の時間帯（20 なら 20時台まで）'],
   ['sched_places', '高原,鴨川南,飛鳥井', '日程: 希望場所の選択肢（カンマ区切り。「どこでも」「その他」は必ず出る）'],
   ['sched_gear', 'set:モルックのセット', '日程: 参加登録の「持ち物」のボタン（記号:表示名 のカンマ区切り。先頭の項目は時間割に ● で出る）'],
-  ['sched_auto_join', true, '日程: 試合を始めたとき、日程に登録していない人をその時間に自動で追加するか（FALSE でしない。運営画面からも切り替えられる）']
+  ['sched_auto_join', true, '日程: 試合を始めたとき、日程に登録していない人をその時間に自動で追加するか（FALSE でしない。運営画面からも切り替えられる）'],
+  ['league_start_at', '2026-12-10T07:00:00+09:00', '本戦: 順位戦の開始日時（この時刻より前は試合開始できない）'],
+  ['league_end_at', '2026-12-23T21:00:00+09:00', '本戦: 順位戦の試合開始の締切（この時刻以降は開始できない。始めた試合は最後まで入力できる）'],
+  ['title_start_at', '2026-12-24T07:00:00+09:00', '本戦: タイトル戦の開始日時'],
+  ['title_end_at', '', '本戦: タイトル戦の締切（空欄なら締切なし）'],
+  ['honsen_seeds', '', '本戦: 予選順位の並び（選手IDのカンマ区切り、上から。鴨王は参考順位の位置。空欄なら予選の結果から自動。運営画面の「予選順位を確定」で入る）'],
+  ['league_advance', 2, '本戦: 順位戦からタイトル戦へ進む人数'],
+  ['title_wins', 3, '本戦: タイトル戦で優勝に必要な勝ち数（3 なら5番勝負）']
 ];
 
 /* =====================================================================
@@ -1213,6 +1228,7 @@ function handle_(action, p) {
       leg3_first: wm.leg3_first, legs1: wm.team1_legs, legs2: wm.team2_legs, winner: wm.winner === '' ? null : Number(wm.winner),
       started_at: toTime_(wm.started_at), throws: wm.scoring === 'throws' ? wm.throwList : [], leg_orders: wm.legOrders } };
   }
+  if (/^honsen/.test(action)) return honsenHandle_(action, p); // 本戦（順位戦・タイトル戦。順位戦 設計書）
   if (action === 'schedule') return scheduleState_(); // 日程タブ（読み取りのみ。日程調整 設計書）
   if (action === 'schedSet' || action === 'schedLeave') {
     var slock = LockService.getScriptLock();
@@ -1512,6 +1528,394 @@ function publicState_() {
     singles: res.singlesCount,
     vs_fixed: res.vsFixed // 鴨王が1人のチームと対戦した回数（選手ごと。{solo, singles}）
   };
+}
+
+/* =====================================================================
+ *  本戦（順位戦・タイトル戦）（順位戦 設計書）
+ *  画面は honsen.html。データは honsen_cards / honsen_matches / honsen_throws シート。
+ *  予選の matches シートには入れないので、予選のレート・順位・成績は変わらない
+ * ===================================================================== */
+
+var HONSEN_DONE = { done: 1, walkover: 1, forfeit: 1, none: 1 }; // 消化済み（これ以上試合をしない）のカード
+
+function honsenTime_(cfg, key, def) { var t = toTime_(cfg[key]); return isNaN(t) ? (def === undefined ? NaN : toTime_(def)) : t; }
+function honsenDefault_(key) { var r = DEFAULT_SETTINGS.filter(function (x) { return x[0] === key; })[0]; return r ? r[1] : ''; }
+function honsenPeriods_(cfg) {
+  return {
+    league_start_at: honsenTime_(cfg, 'league_start_at', honsenDefault_('league_start_at')),
+    league_end_at: honsenTime_(cfg, 'league_end_at', honsenDefault_('league_end_at')),
+    title_start_at: honsenTime_(cfg, 'title_start_at', honsenDefault_('title_start_at')),
+    title_end_at: honsenTime_(cfg, 'title_end_at') // 空欄なら締切なし
+  };
+}
+
+/**
+ * 予選順位（鴨王は参考順位）の並びを作る（順位戦 設計書 第3章）
+ * ranking: buildRanking の結果、vTotals: computeVirtualTotals の結果、q: 予選から進む人数
+ * 鴨王（レート固定の人）は参考合計を予選の最終合計の並びに入れる。同じ値なら鴨王を上にする
+ * 戻り値: [{ id, qual_rank（予選の順位。鴨王は null）, fixed, total }]
+ */
+function computeHonsenSeeds(ranking, vTotals, q) {
+  var list = ranking.filter(function (r) { return r.qualify_zone; }).slice(0, q).map(function (r) {
+    return { id: String(r.player_id), qual_rank: r.rank, fixed: false, total: r.total };
+  });
+  var bosses = Object.keys(vTotals || {}).map(function (id) { return { id: id, qual_rank: null, fixed: true, total: vTotals[id].total }; })
+    .sort(function (a, b) { return b.total - a.total; });
+  bosses.forEach(function (b) {
+    var at = list.length;
+    for (var i = 0; i < list.length; i++) if (!list[i].fixed && list[i].total <= b.total) { at = i; break; }
+    list.splice(at, 0, b);
+  });
+  return list;
+}
+
+/** 総当たりのカード（予選順位が上の人を p1） */
+function buildLeagueCards(seedIds) {
+  var out = [], n = 0;
+  for (var i = 0; i < seedIds.length; i++) for (var j = i + 1; j < seedIds.length; j++) {
+    n++;
+    out.push({ card_id: 'L' + n, stage: 'league', game_no: n, p1: seedIds[i], p2: seedIds[j], result: '', winner: '', note: '' });
+  }
+  return out;
+}
+
+/** 試合の結果（セット数・セットごとの得点）。3連続ミスで落とした側は0点、取った側は50点（engine と同じ） */
+function honsenMatchResult_(m) {
+  var st = molkkyReplay({ team1: [m.p1], team2: [m.p2], first_team: m.first_team, use_order: true, leg3_first: m.leg3_first, leg_orders: m.legOrders || [] }, m.throwList || []);
+  return { st: st, legs: st.legsWon, legScores: st.legScores };
+}
+
+/**
+ * カードの状態・順位表・タイトル戦の状態を出す（順位戦 設計書 第4・5章）
+ * cards: honsen_cards の行、matches: honsen_matches の行（void も含む）、seedIds: 予選順位の並び
+ * カードの状態: open（未消化）/ playing（試合中）/ done（終了）/ forfeit（没収）/ walkover（不戦勝）/ none（タイトル戦の決着後で行わない）
+ */
+function computeHonsen(cards, matches, seedIds, cfg) {
+  cfg = cfg || {};
+  var byCard = {};
+  matches.forEach(function (m) { if (m.status === 'void') return; (byCard[m.card_id] = byCard[m.card_id] || []).push(m); });
+  var seedIdx = {}; seedIds.forEach(function (id, i) { seedIdx[id] = i; });
+  var outCards = cards.map(function (c) {
+    var o = { card_id: c.card_id, stage: c.stage, game_no: Number(c.game_no) || 0, p1: c.p1, p2: c.p2, status: 'open', winner: null, legs: null, leg_scores: null, match_id: null, first_team: null, note: c.note || '' };
+    var res = String(c.result || '');
+    if (res === 'forfeit') { o.status = 'forfeit'; return o; }
+    if (res === 'walkover') {
+      o.status = 'walkover'; o.winner = String(c.winner || '');
+      o.legs = o.winner === c.p1 ? [2, 0] : [0, 2];
+      o.leg_scores = o.winner === c.p1 ? [[50, 0], [50, 0]] : [[0, 50], [0, 50]];
+      return o;
+    }
+    var ms = byCard[c.card_id] || [];
+    var done = ms.filter(function (m) { return m.status === 'done'; })[0], playing = ms.filter(function (m) { return m.status === 'playing'; })[0];
+    var m = done || playing;
+    if (!m) return o;
+    o.match_id = m.match_id; o.first_team = m.first_team;
+    if (done) {
+      var r = honsenMatchResult_(done);
+      o.status = 'done'; o.legs = r.legs; o.leg_scores = r.legScores;
+      o.winner = Number(done.winner) === 2 ? c.p2 : c.p1;
+    } else o.status = 'playing';
+    return o;
+  });
+
+  // 順位表（勝利数 → 得失セット差 → 1セット当たりの平均得点 → 予選順位）
+  var rows = {};
+  seedIds.forEach(function (id, i) { rows[id] = { id: id, seed: i + 1, wins: 0, losses: 0, sets_won: 0, sets_lost: 0, points: 0, sets: 0, played: 0, forfeits: 0, remaining: 0, playing: 0 }; });
+  outCards.filter(function (c) { return c.stage === 'league'; }).forEach(function (c) {
+    var a = rows[c.p1], b = rows[c.p2];
+    if (!a || !b) return;
+    if (c.status === 'open' || c.status === 'playing') { a.remaining++; b.remaining++; if (c.status === 'playing') { a.playing++; b.playing++; } return; }
+    if (c.status === 'forfeit') { a.forfeits++; b.forfeits++; return; }
+    a.played++; b.played++;
+    var w = c.winner === c.p1 ? a : b, l = w === a ? b : a;
+    w.wins++; l.losses++;
+    a.sets_won += c.legs[0]; a.sets_lost += c.legs[1]; b.sets_won += c.legs[1]; b.sets_lost += c.legs[0];
+    c.leg_scores.forEach(function (ls) { a.points += ls[0]; b.points += ls[1]; a.sets++; b.sets++; });
+  });
+  var standings = seedIds.map(function (id) { var r = rows[id]; r.set_diff = r.sets_won - r.sets_lost; r.avg = r.sets ? r.points / r.sets : 0; return r; });
+  standings.sort(function (x, y) { return (y.wins - x.wins) || (y.set_diff - x.set_diff) || (y.avg - x.avg) || (x.seed - y.seed); });
+  standings.forEach(function (r, i) { r.rank = i + 1; r.avg = Math.round(r.avg * 100) / 100; });
+  var leagueCards = outCards.filter(function (c) { return c.stage === 'league'; });
+  var leagueDone = leagueCards.length > 0 && leagueCards.every(function (c) { return HONSEN_DONE[c.status]; });
+
+  // タイトル戦
+  var tc = outCards.filter(function (c) { return c.stage === 'title'; }).sort(function (x, y) { return x.game_no - y.game_no; });
+  var title = null;
+  if (tc.length) {
+    var need = num_(cfg.title_wins, 3), p1 = tc[0].p1, p2 = tc[0].p2, wins = {}, champion = null, next = null;
+    wins[p1] = 0; wins[p2] = 0;
+    tc.forEach(function (c, i) {
+      if (champion) { if (c.status === 'open') c.status = 'none'; return; }
+      if (c.winner && (c.status === 'done' || c.status === 'walkover')) { wins[c.winner]++; if (wins[c.winner] >= need) champion = c.winner; }
+      if (!next && !HONSEN_DONE[c.status]) next = c;
+      // 1セット目の先攻: 1試合目はドローショットで選ぶ、2〜4試合目は前の試合の後攻、5試合目は順位戦1位（p1）
+      if (c.game_no === 1) c.auto_first = null;
+      else if (c.game_no >= 5) c.auto_first = 1;
+      else { var pv = tc[i - 1]; c.auto_first = pv && pv.first_team ? 3 - pv.first_team : null; }
+    });
+    title = { p1: p1, p2: p2, wins: [wins[p1], wins[p2]], champion: champion, next_card: next && !champion ? next.card_id : null };
+  }
+  return { cards: outCards, standings: standings, league_done: leagueDone, title: title };
+}
+
+/** 試合を始められるか（エラーなら文言を返す） */
+function validateHonsenStart(cardId, comp, cfg, now, firstTeam) {
+  var card = comp.cards.filter(function (c) { return c.card_id === String(cardId); })[0];
+  if (!card) return '対戦カードが見つかりません';
+  if (card.status !== 'open') return card.status === 'playing' ? 'この対戦はいま試合中です' : 'この対戦はもう終わっています';
+  var pr = honsenPeriods_(cfg);
+  if (card.stage === 'league') {
+    if (now < pr.league_start_at) return '順位戦はまだ始まっていません';
+    if (now >= pr.league_end_at) return '順位戦の試合開始の締切を過ぎています';
+  } else {
+    if (now < pr.title_start_at) return 'タイトル戦はまだ始まっていません';
+    if (!isNaN(pr.title_end_at) && now >= pr.title_end_at) return 'タイトル戦の締切を過ぎています';
+    if (!comp.title || comp.title.champion) return 'タイトル戦は決着しています';
+    if (comp.title.next_card !== card.card_id) return '前の試合が終わってから始めてください';
+  }
+  var busy = comp.cards.filter(function (c) { return c.status === 'playing' && (c.p1 === card.p1 || c.p2 === card.p1 || c.p1 === card.p2 || c.p2 === card.p2); })[0];
+  if (busy) return 'どちらかの選手がほかの試合の途中です';
+  if (card.stage === 'title' && card.auto_first) return null;
+  if (Number(firstTeam) !== 1 && Number(firstTeam) !== 2) return '1セット目の先攻を選んでください';
+  return null;
+}
+
+/* ---- シートの読み書き ---- */
+
+function honsenSheet_(key) {
+  var name = SHEET[key], sh = ss_().getSheetByName(name);
+  if (!sh) {
+    sh = ss_().insertSheet(name);
+    sh.getRange(1, 1, 1, HEADERS[key].length).setValues([HEADERS[key]]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function readHonsenCards_() {
+  if (!sheetExists_(SHEET.honsen_cards)) return [];
+  return readTable_(SHEET.honsen_cards).map(function (c) {
+    c.card_id = String(c.card_id); c.stage = String(c.stage || '') === 'title' ? 'title' : 'league';
+    c.p1 = String(c.p1).trim(); c.p2 = String(c.p2).trim(); c.result = String(c.result || '').trim(); c.winner = String(c.winner || '').trim();
+    return c;
+  }).filter(function (c) { return c.card_id && c.p1 && c.p2; });
+}
+function readHonsenMatches_() {
+  if (!sheetExists_(SHEET.honsen_matches)) return [];
+  return readTable_(SHEET.honsen_matches).map(function (m) {
+    m.match_id = String(m.match_id); m.card_id = String(m.card_id); m.status = String(m.status || '').trim();
+    m.p1 = String(m.p1).trim(); m.p2 = String(m.p2).trim();
+    m.first_team = Number(m.first_team) === 2 ? 2 : 1;
+    m.leg3_first = Number(m.leg3_first) === 1 || Number(m.leg3_first) === 2 ? Number(m.leg3_first) : null;
+    m.rev = num_(m.rev, 0); m.scorer = String(m.scorer || '');
+    m.throwList = parseJson_(m.throws_json, []); m.legOrders = parseJson_(m.leg_orders, []);
+    return m;
+  });
+}
+
+/** 予選の結果から出した予選順位（設定に保存していなければこれを使う） */
+function honsenComputedSeeds_(cfg, players) {
+  var matches = readMatches_(), bonus = readBonus_();
+  var res = computeRatings(players, matches, cfg);
+  var extra = computeExtraBonus(players, matches, res, cfg, Date.now());
+  var bonusMap = mergeBonus_(bonus, extra);
+  var ranking = buildRanking(players, res, bonusMap, cfg);
+  return computeHonsenSeeds(ranking, computeVirtualTotals(res, bonusMap, cfg), num_(cfg.qualify_count, 8));
+}
+/** 予選順位の並び。settings の honsen_seeds（カンマ区切りの選手ID）があればそれを使う */
+function honsenSeeds_(cfg, players) {
+  var saved = parseIds_(cfg.honsen_seeds);
+  var calc = honsenComputedSeeds_(cfg, players);
+  if (!saved.length) return { ids: calc.map(function (s) { return s.id; }), info: calc, confirmed: false };
+  var byId = {}; calc.forEach(function (s) { byId[s.id] = s; });
+  return { ids: saved, info: saved.map(function (id) { return byId[id] || { id: id, qual_rank: null, fixed: false, total: null }; }), confirmed: true };
+}
+
+function honsenMatchOut_(m, cardMap, withThrows) {
+  var c = cardMap[m.card_id] || {};
+  var o = { id: m.match_id, card_id: m.card_id, stage: c.stage || '', game_no: c.game_no || 0, started_at: toTime_(m.started_at), ended_at: toTime_(m.ended_at),
+    team1: [m.p1], team2: [m.p2], first_team: m.first_team, leg3_first: m.leg3_first, use_order: true, status: m.status,
+    winner: m.winner === '' || m.winner === undefined ? null : Number(m.winner), legs1: m.legs1, legs2: m.legs2,
+    rev: m.rev, scorer: m.scorer, started_by: String(m.started_by || ''), note: String(m.note || '') };
+  if (m.status === 'done' || m.status === 'playing') o.leg_scores = honsenMatchResult_(m).legScores;
+  if (withThrows || m.status === 'playing') { o.throws = m.throwList; o.leg_orders = m.legOrders; }
+  return o;
+}
+
+/** 本戦の画面に渡すデータ */
+function honsenState_() {
+  var cfg = readSettings_(), players = readPlayers_(), cards = readHonsenCards_(), matches = readHonsenMatches_();
+  var seeds = honsenSeeds_(cfg, players);
+  var comp = computeHonsen(cards, matches, seeds.ids, cfg);
+  var cardMap = {}; comp.cards.forEach(function (c) { cardMap[c.card_id] = c; });
+  var pr = honsenPeriods_(cfg);
+  return {
+    now: Date.now(),
+    settings: { league_start_at: pr.league_start_at, league_end_at: pr.league_end_at, title_start_at: pr.title_start_at, title_end_at: isNaN(pr.title_end_at) ? null : pr.title_end_at,
+                league_advance: num_(cfg.league_advance, 2), title_wins: num_(cfg.title_wins, 3) },
+    players: players.map(function (p) { return { id: p.player_id, name: String(p.name) }; }),
+    seeds: seeds.info.map(function (s) { return { id: s.id, qual_rank: s.qual_rank, fixed: s.fixed, total: s.total }; }),
+    seeds_confirmed: seeds.confirmed,
+    cards: comp.cards,
+    standings: comp.standings,
+    league_done: comp.league_done,
+    title: comp.title,
+    matches: matches.filter(function (m) { return m.status !== 'void'; }).map(function (m) { return honsenMatchOut_(m, cardMap, false); }).reverse()
+  };
+}
+
+/** 本戦の書き込み（ロックの中で呼ぶ）。返り値は writeLocked_ と同じ形 */
+function honsenWrite_(action, p) {
+  var cfg = readSettings_(), players = readPlayers_(), now = Date.now();
+  var cards = readHonsenCards_(), matches = readHonsenMatches_();
+  var device = deviceLabel_(p.device);
+  var findHM = function (id) { var m = matches.filter(function (x) { return x.match_id === String(id || ''); })[0]; if (!m) throw new Error('試合が見つかりません'); return m; };
+
+  if (action === 'honsenAdmin') {
+    if (String(p.admin_key || '') !== String(cfg.admin_key) || String(cfg.admin_key) === '') throw new Error('運営パスワードが違います');
+    var op = String(p.op || '');
+    var seeds = honsenSeeds_(cfg, players);
+    if (op === 'check') return { value: { ok: true } };
+    if (op === 'seeds') { // 予選順位を確定（いまの並びを settings に保存）
+      var ids = p.ids ? parseIds_(p.ids) : seeds.ids;
+      setSetting_('honsen_seeds', ids.join(','));
+      log_('honsenSeeds', 'admin', ids.join(','));
+      return {};
+    }
+    if (op === 'cards') { // 対戦表（順位戦の総当たり）を作る
+      if (cards.some(function (c) { return c.stage === 'league'; })) throw new Error('対戦表はすでにあります（作り直すときは honsen_cards シートの順位戦の行を消してください）');
+      if (seeds.ids.length < 2) throw new Error('出場者がいません');
+      if (!seeds.confirmed) setSetting_('honsen_seeds', seeds.ids.join(','));
+      var sh = honsenSheet_('honsen_cards');
+      var rows = buildLeagueCards(seeds.ids).map(function (c) { return HEADERS.honsen_cards.map(function (h) { return c[h] === undefined ? '' : c[h]; }); });
+      sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+      log_('honsenCards', 'admin', rows.length + '件');
+      return {};
+    }
+    var comp = computeHonsen(cards, matches, seeds.ids, cfg);
+    var findCard = function (id) { var c = cards.filter(function (x) { return x.card_id === String(id || ''); })[0]; if (!c) throw new Error('対戦カードが見つかりません'); return c; };
+    var cardState = function (id) { return comp.cards.filter(function (x) { return x.card_id === String(id); })[0]; };
+    if (op === 'forfeit' || op === 'walkover' || op === 'clear') { // 没収・不戦勝・元に戻す
+      var c = findCard(p.card_id), cs = cardState(c.card_id);
+      if (op !== 'clear' && cs.status !== 'open') throw new Error('未消化の対戦だけ変えられます');
+      var upd = op === 'clear' ? { result: '', winner: '' } : op === 'forfeit' ? { result: 'forfeit', winner: '' } : { result: 'walkover', winner: String(p.winner || '') };
+      if (op === 'walkover' && upd.winner !== c.p1 && upd.winner !== c.p2) throw new Error('勝ちにする選手を選んでください');
+      setCells_(SHEET.honsen_cards, c._row, upd);
+      log_('honsen_' + op, 'admin', { card_id: c.card_id, winner: upd.winner });
+      return {};
+    }
+    if (op === 'forfeitRest') { // 締切後の未消化カードをまとめて没収にする
+      if (now < honsenPeriods_(cfg).league_end_at) throw new Error('順位戦の締切前です');
+      var n = 0;
+      cards.forEach(function (c) { if (c.stage === 'league' && cardState(c.card_id).status === 'open') { setCells_(SHEET.honsen_cards, c._row, { result: 'forfeit', winner: '' }); n++; } });
+      log_('honsenForfeitRest', 'admin', n + '件');
+      return {};
+    }
+    if (op === 'confirmLeague') { // 順位戦を確定し、タイトル戦のカードを作る
+      if (!comp.league_done) throw new Error('未消化・試合中の対戦が残っています');
+      if (cards.some(function (c) { return c.stage === 'title'; })) throw new Error('タイトル戦のカードはすでにあります');
+      var top = comp.standings.slice(0, 2);
+      if (top.length < 2) throw new Error('出場者が足りません');
+      var tsh = honsenSheet_('honsen_cards'), games = num_(cfg.title_wins, 3) * 2 - 1, trs = [];
+      for (var g = 1; g <= games; g++) trs.push(HEADERS.honsen_cards.map(function (h) { return { card_id: 'T' + g, stage: 'title', game_no: g, p1: top[0].id, p2: top[1].id }[h] || ''; }));
+      tsh.getRange(tsh.getLastRow() + 1, 1, trs.length, trs[0].length).setValues(trs);
+      log_('honsenConfirmLeague', 'admin', top.map(function (r) { return r.id; }).join(','));
+      return {};
+    }
+    if (op === 'void' || op === 'restore') {
+      var vm = findHM(p.match_id);
+      if (op === 'restore') {
+        var other = matches.filter(function (x) { return x.card_id === vm.card_id && x.match_id !== vm.match_id && (x.status === 'done' || x.status === 'playing'); })[0];
+        if (other) throw new Error('この対戦にはほかの試合の記録があります');
+      }
+      setCells_(SHEET.honsen_matches, vm._row, { status: op === 'void' ? 'void' : (vm.winner ? 'done' : 'playing'), note: op === 'void' ? '運営が無効化' : '' });
+      log_('honsen_' + op, 'admin', { match_id: vm.match_id });
+      return {};
+    }
+    throw new Error('不明な操作です: ' + op);
+  }
+
+  var seedIds = honsenSeeds_(cfg, players).ids;
+  var comp2 = computeHonsen(cards, matches, seedIds, cfg);
+
+  if (action === 'honsenStart') {
+    var err = validateHonsenStart(p.card_id, comp2, cfg, now, p.first_team);
+    if (err) throw new Error(err);
+    var card = comp2.cards.filter(function (x) { return x.card_id === String(p.card_id); })[0];
+    var first = card.stage === 'title' && card.auto_first ? card.auto_first : Number(p.first_team);
+    var id = 'H' + Utilities.formatDate(new Date(now), 'Asia/Tokyo', 'yyMMddHHmmss') + Math.floor(Math.random() * 90 + 10);
+    honsenSheet_('honsen_matches');
+    appendObj_(SHEET.honsen_matches, { match_id: id, card_id: card.card_id, started_at: new Date(now), p1: card.p1, p2: card.p2, first_team: first,
+      throws_json: '[]', leg_orders: '[]', rev: 0, scorer: device, status: 'playing', started_by: device });
+    log_('honsenStart', device, { match_id: id, card_id: card.card_id, first_team: first });
+    return { started: id };
+  }
+
+  var m = findHM(p.match_id);
+  if (action === 'honsenCancel') {
+    if (m.status !== 'playing') throw new Error('試合中の試合だけ取り消せます');
+    setCells_(SHEET.honsen_matches, m._row, { status: 'void', note: '開始取り消し' });
+    log_('honsenCancel', device, { match_id: m.match_id });
+    return {};
+  }
+  if (action === 'honsenSync') {
+    if (m.status !== 'playing') throw new Error('この試合はすでに終わっています');
+    if (!p.takeover) {
+      if (m.scorer && m.scorer !== device) throw new Error('SCORER:別の端末が記録中です');
+      if (Number(p.base_rev) !== m.rev) throw new Error('REV:ほかの端末で記録が更新されています');
+    }
+    var list = (p.throws || []).map(function (t) {
+      var o = { kind: t.kind === 'foul' ? 'foul' : t.kind === 'miss' ? 'miss' : 'normal' };
+      if (o.kind !== 'normal') return o;
+      if (t.points !== undefined && t.points !== null && t.points !== '') o.points = Number(t.points);
+      else o.pins = (t.pins || []).map(Number);
+      return o;
+    });
+    var leg3 = Number(p.leg3_first) === 1 || Number(p.leg3_first) === 2 ? Number(p.leg3_first) : null;
+    var orders = (p.leg_orders || []).map(function (lo) { return lo ? [parseIds_(lo[0]), parseIds_(lo[1])] : null; });
+    var eo = validateLegOrders(orders, [m.p1], [m.p2]);
+    if (eo) throw new Error(eo);
+    var st = molkkyReplay({ team1: [m.p1], team2: [m.p2], first_team: m.first_team, use_order: true, leg3_first: leg3, leg_orders: orders }, list);
+    if (st.error) throw new Error(st.error);
+    var upd2 = { throws_json: JSON.stringify(list), leg_orders: JSON.stringify(orders), rev: m.rev + 1, scorer: device, leg3_first: leg3 || '' };
+    if (st.finished) {
+      upd2.ended_at = new Date(now); upd2.legs1 = st.legsWon[0]; upd2.legs2 = st.legsWon[1];
+      upd2.score1 = st.totals[0]; upd2.score2 = st.totals[1]; upd2.winner = st.winner; upd2.status = 'done'; upd2.entered_by = device;
+    }
+    setCells_(SHEET.honsen_matches, m._row, upd2);
+    if (p.takeover && m.scorer && m.scorer !== device) log_('honsenTakeover', device, { match_id: m.match_id, from: m.scorer });
+    if (st.finished) {
+      var tsh2 = honsenSheet_('honsen_throws'), seqInLeg = {};
+      var trows = st.log.map(function (r) {
+        seqInLeg[r.leg] = (seqInLeg[r.leg] || 0) + 1;
+        return [m.match_id, r.leg, seqInLeg[r.leg], r.team, r.player, r.kind, r.pins.join(','), r.points, r.score_after, r.miss_streak, r.event];
+      });
+      if (trows.length) tsh2.getRange(tsh2.getLastRow() + 1, 1, trows.length, trows[0].length).setValues(trows);
+      log_('honsenResult', device, { match_id: m.match_id, legs: st.legsWon, score: st.totals });
+      return {};
+    }
+    return { value: { light: true, match: { id: m.match_id, status: 'playing', rev: upd2.rev, scorer: upd2.scorer } } };
+  }
+  throw new Error('不明な操作です');
+}
+
+/** 本戦の読み取り・書き込みの窓口（handle_ から呼ぶ） */
+function honsenHandle_(action, p) {
+  if (action === 'honsen') return honsenState_();
+  if (action === 'honsenWatch' || action === 'honsenThrows') {
+    var cards = readHonsenCards_(), cardMap = {};
+    cards.forEach(function (c) { cardMap[c.card_id] = c; });
+    var m = readHonsenMatches_().filter(function (x) { return x.match_id === String(p.match_id || ''); })[0];
+    if (!m) throw new Error('試合が見つかりません');
+    return { now: Date.now(), match: honsenMatchOut_(m, cardMap, true) };
+  }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_WAIT_MS)) throw new Error(BUSY_MSG);
+  var after;
+  try { after = honsenWrite_(action, p); } finally { lock.releaseLock(); }
+  if (after.value) return after.value;
+  var st = honsenState_();
+  if (after.started) st.started = after.started; // 始めた端末がそのままスコア入力を開けるように
+  return st;
 }
 
 /* =====================================================================
@@ -1824,8 +2228,9 @@ function doGet(e) {
   if (e && e.parameter && e.parameter.api) {
     return json_(api(e.parameter.api, {}));
   }
-  return HtmlService.createHtmlOutputFromFile('index')
-    .setTitle('鴨王戦 予選レート戦')
+  var honsen = e && e.parameter && e.parameter.page === 'honsen'; // 本戦（順位戦・タイトル戦）の画面（順位戦 設計書 6.1）
+  return HtmlService.createHtmlOutputFromFile(honsen ? 'honsen' : 'index')
+    .setTitle(honsen ? '鴨王戦 本戦' : '鴨王戦 予選レート戦')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -1891,7 +2296,9 @@ function setup() {
   } else {
     // 新しく増えた設定項目だけ下に追加する（既存の値はそのまま）
     var have = st.getRange(1, 1, st.getLastRow(), 1).getValues().map(function (r) { return String(r[0]); });
-    var add = DEFAULT_SETTINGS.filter(function (r) { return have.indexOf(r[0]) < 0; });
+    var add = DEFAULT_SETTINGS.filter(function (r) { return have.indexOf(r[0]) < 0; }).map(function (r) {
+      return [r[0], typeof r[1] === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(r[1]) ? new Date(r[1]) : r[1], r[2]]; // 日時は日付の値で入れる（シートで書き換えやすいように）
+    });
     if (add.length) st.getRange(st.getLastRow() + 1, 1, add.length, 3).setValues(add);
   }
   // 日時列の表示形式
