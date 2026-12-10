@@ -508,7 +508,10 @@ body.viewonly header .sub { padding-right: 0; }
 .hoshi table { font-size: 12px; width: auto; min-width: 100%; }
 .hoshi th, .hoshi td { text-align: center; padding: 4px 3px; border: 1px solid var(--line); }
 .hoshi th.rowh { text-align: left; white-space: nowrap; position: sticky; left: 0; background: var(--card); z-index: 1; }
-.hoshi th.colh { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: -1px; height: 5.5em; vertical-align: bottom; font-weight: 600; color: var(--ink); }
+.hoshi th.colh { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: -1px; white-space: nowrap; vertical-align: bottom; text-align: left; font-weight: 600; color: var(--ink); }
+.progress { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 8px; }
+.progress b { font-size: 26px; color: var(--accent); }
+.progress .muted { font-size: 13px; }
 .hoshi td.self { background: #ecebe5; }
 .hoshi td.w { color: var(--win); font-weight: 700; }
 .hoshi td.l { color: var(--lose); }
@@ -828,7 +831,7 @@ function viewRank() {
       '<td class="num">' + r.wins + '-' + r.losses + '</td><td class="num">' + sgnText(r.set_diff) + '</td><td class="num">' + avgText(r.avg) + '</td><td class="num"><span class="seedtag">' + esc(seedLabel(r.id)) + '</span></td><td class="num">' + r.remaining + '</td></tr>';
   });
   h += '</tbody></table>';
-  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">順位は 勝利数 → 得失セット差 → 1セット当たりの平均得点 → 予選順位 の順に比べて決めます。上位' + adv + '名がタイトル戦に進みます。<br>平均得点はセットが終わった時点の得点の平均です（3連続ミスで落とした側は0点、取った側は50点。不戦勝は50-0のセットを2つとして数えます）。没収試合はどちらも勝ちになりません。</p></div>';
+  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">順位は 勝利数 → 得失セット差 → 1セット当たりの平均得点 → 予選順位 の順に比べて決めます。上位' + adv + '名がタイトル戦に進みます。</p></div>';
   h += hoshiTable();
   h += seedCard();
   if (API_URL) h += '<p style="text-align:center"><a href="' + (VIEW_ONLY ? '../../watch/' : '../') + '">‹ 予選（レート戦）の記録を見る</a></p>';
@@ -841,7 +844,8 @@ function hoshiTable(play) {
   var ids = S.seeds.map(function (s) { return s.id; }), at = {};
   lc.forEach(function (c) { at[c.p1 + '|' + c.p2] = c; at[c.p2 + '|' + c.p1] = c; });
   var canStart = play && !VIEW_ONLY && leagueOpenNow(), hl = play ? meId : '';
-  var h = '<div class="hoshi' + (play ? ' play' : '') + '"><table><thead><tr><th class="rowh"></th>' + ids.map(function (id) { return '<th class="colh' + (id === hl ? ' hl' : '') + '">' + nm(id) + '</th>'; }).join('') + '</tr></thead><tbody>';
+  var colH = Math.max.apply(null, ids.map(function (id) { return Array.from(nm(id).replace(/&[^;]+;/g, 'x')).length; })) * 1.1 + 1;
+  var h = '<div class="hoshi' + (play ? ' play' : '') + '"><table><thead><tr><th class="rowh"></th>' + ids.map(function (id) { return '<th class="colh' + (id === hl ? ' hl' : '') + '" style="height:' + colH + 'em">' + nm(id) + '</th>'; }).join('') + '</tr></thead><tbody>';
   ids.forEach(function (a) {
     h += '<tr class="' + (a === hl ? 'hl' : '') + '"><th class="rowh' + (a === hl ? ' hl' : '') + '">' + nm(a) + '</th>' + ids.map(function (b) {
       var x = b === hl && a !== hl ? ' hlc' : '';
@@ -904,9 +908,9 @@ function viewPlay() {
   h += '<div class="card"><h2>順位戦の対戦表</h2>';
   h += '<div class="row" style="margin-bottom:6px"><label class="muted" for="meSel">自分の行に色を付ける</label> <select id="meSel"><option value="">選ばない</option>' + ids.map(function (id) { return '<option value="' + esc(id) + '"' + (id === meId ? ' selected' : '') + '>' + nm(id) + '</option>'; }).join('') + '</select></div>';
   if (!leagueOpenNow() && !VIEW_ONLY) h += '<div class="warnbox">' + (nowT() < S.settings.league_start_at ? '順位戦は ' + fmt(S.settings.league_start_at) + ' に始まります。' : '順位戦の試合開始は締め切りました（' + fmt(S.settings.league_end_at) + '）。残った対戦は運営が没収試合などにします。') + '</div>';
-  h += hoshiTable(true);
   var fin = lc.filter(function (c) { return c.status !== 'open' && c.status !== 'playing'; }).length;
-  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">全' + lc.length + '試合のうち ' + fin + '試合が終わっています（残り ' + open.length + '試合' + (meId ? '、' + nm(meId) + 'さんは残り ' + mine + '試合' : '') + '）。</p></div>';
+  h += '<div class="progress" id="progress"><b>' + fin + '/' + lc.length + '</b><span class="muted">試合終了' + (meId ? '（' + nm(meId) + 'さんは残り ' + mine + '試合）' : '') + '</span></div>';
+  h += hoshiTable(true) + '</div>';
   return h;
 }
 // 試合を始める画面: 1セット目の先攻を選ぶ

@@ -10,7 +10,7 @@ const out = process.argv[2] || path.join(__dirname, 'shots', 'honsen');
 fs.mkdirSync(out, { recursive: true });
 const g = loadGas({ now: Date.parse('2026-12-11T10:00:00+09:00') });
 g.setup();
-const names = ['鴨王', '青木', '石田', '上野', '江藤', '大西', '加藤', '木村', '工藤', '小林'];
+const names = ['鴨王', '青木', '石田', '上野', '江藤', '大西', 'クラッシュマスダ', '木村', '工藤', '小林'];
 names.forEach((n, i) => g.__sheets.players.appendRow([i === 0 ? 'A' : 'P' + String(i).padStart(2, '0'), n, '', i === 0 ? 1800 : '', true, '']));
 const st = g.__sheets.settings, setKey = (k, v) => { st.data[st.data.findIndex(r => r[0] === k)][1] = v; };
 setKey('honsen_seeds', 'P01,P02,A,P03,P04,P05,P06,P07,P08');
@@ -63,6 +63,8 @@ const legW = wf => wf ? [N(12), N(5), N(12), N(5), N(12), N(5), N(12), N(5), N(2
   await page.selectOption('#meSel', 'P02');
   await page.waitForSelector('.hoshi.play tr.hl');
   if ((await page.$$('.hoshi.play td[data-start=L1]')).length !== 2) throw new Error('対戦表の▶が両側に出ていない');
+  if (!/^\d+\/36試合終了/.test((await page.textContent('#progress')).trim())) throw new Error('○/36 の表示がない');
+  if (await page.$$eval('.hoshi.play th.colh', ths => ths.some(t => t.scrollHeight > t.clientHeight + 1))) throw new Error('列見出しの名前がはみ出している');
   await shot('2_play');
   await page.click('.hoshi.play td[data-start=L1] >> nth=0');
   await page.waitForSelector('.chooser');
