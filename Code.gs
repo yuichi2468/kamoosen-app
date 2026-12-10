@@ -1842,7 +1842,8 @@ function honsenWrite_(action, p) {
     if (err) throw new Error(err);
     var card = comp2.cards.filter(function (x) { return x.card_id === String(p.card_id); })[0];
     var first = card.stage === 'title' && card.auto_first ? card.auto_first : Number(p.first_team);
-    var id = 'H' + Utilities.formatDate(new Date(now), 'Asia/Tokyo', 'yyMMddHHmmss') + Math.floor(Math.random() * 90 + 10);
+    var idBase = 'H' + Utilities.formatDate(new Date(now), 'Asia/Tokyo', 'yyMMddHHmmss'), id = idBase + Math.floor(Math.random() * 90 + 10);
+    while (matches.some(function (x) { return x.match_id === id; })) id = idBase + Math.floor(Math.random() * 900 + 100); // 同じ秒に始めた試合（取り消したものも）と重ならないように
     honsenSheet_('honsen_matches');
     appendObj_(SHEET.honsen_matches, { match_id: id, card_id: card.card_id, started_at: new Date(now), p1: card.p1, p2: card.p2, first_team: first,
       throws_json: '[]', leg_orders: '[]', rev: 0, scorer: device, status: 'playing', started_by: device });
