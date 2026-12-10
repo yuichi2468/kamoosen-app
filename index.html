@@ -319,6 +319,26 @@ input[type=number] { width: 80px; }
 .stat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
 .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
 svg.chart { width: 100%; height: auto; display: block; }
+.plstart { display: flex; justify-content: flex-end; margin: 0 0 4px; }
+.plhead { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; margin-bottom: 2px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.plhead b { font-size: 15px; }
+.plclose { margin-left: auto; border: 1px solid var(--line); background: var(--card); border-radius: 8px; width: 30px; height: 28px; font-size: 17px; line-height: 1; color: var(--muted); cursor: pointer; }
+#plChart { cursor: pointer; }
+.plctl { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
+.plctl > button { border: 1px solid var(--line); background: var(--card); border-radius: 8px; min-width: 34px; height: 34px; padding: 0 6px; font-size: 16px; color: var(--ink); cursor: pointer; }
+.plctl > button.plmain { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); min-width: 46px; }
+.plctl .seg { margin-left: auto; } .plctl .seg button { padding: 6px 7px; font-size: 13px; }
+.plseek { margin-top: 8px; }
+.plseek input { width: 100%; margin: 0; accent-color: var(--accent); display: block; }
+.plmarks, .pldays { position: relative; margin: 0 8px; }
+.plmarks { height: 5px; } .plmarks i { position: absolute; top: 0; width: 1px; height: 5px; background: var(--muted); }
+.pldays { height: 16px; font-size: 11px; color: var(--muted); } .pldays span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.pldays span.l { transform: translateX(-8px); } .pldays span.r { transform: translateX(calc(-100% + 8px)); }
+.plcard { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-variant-numeric: tabular-nums; min-height: 84px; }
+.plcard.lost { background: color-mix(in srgb, var(--lose) 6%, transparent); }
+.plsub { font-size: 13px; } .plbig { font-size: 17px; }
+.plhl { display: inline-block; font-size: 12px; background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
+.plsum { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 14px; }
 .daydelta { margin-top: 12px; }
 .daydelta table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .daydelta th { font-weight: 400; color: var(--muted); font-size: 12px; text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
@@ -729,6 +749,7 @@ function render() {
   var nw = document.querySelector('.stwide'); if (nw && owPos) { nw.scrollLeft = owPos[0]; nw.scrollTop = owPos[1]; }
   document.documentElement.style.setProperty('--navh', document.getElementById('tabs').offsetHeight + 'px');
   rtAfterRender();
+  plAfterRender();
   stwideHead();
   var sw = document.querySelector('.sctwrap.live'); if (sw) sw.scrollTop = keepY !== null ? keepY : sw.scrollHeight; // 最新のターンが見えるように
   document.body.classList.toggle('scoring', !!scoringId && tab === 'play'); // スコア入力中は見出しを隠して1画面に収める
@@ -1777,6 +1798,178 @@ function meOptions() {
   return '<option value="">選手を選ぶ</option>' +
     list.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === id ? ' selected' : '') + '>' + esc(p.name) + '（レート ' + p.rating + '）</option>'; }).join('');
 }
+/* ---- 個人ページ: レート推移の再生（個人ページ_レート推移の再生 設計書） ---- */
+var PL = null; // 再生の状態 { id, D: 試合ごとの中身, G: グラフの座標, i: 描き終えた試合数, ms: 次の試合に入ってからの時間, on: 再生中か, done: 最後まで再生したか }
+var PL_SPEEDS = [0.5, 1, 2, 4], plSpeed = Number(store('kamo_play_speed')) || 1;
+if (PL_SPEEDS.indexOf(plSpeed) < 0) plSpeed = 1;
+var PL_STEP = 800, PL_DRAW = 500, PL_DAY = 600; // ×1 のとき: 1試合 0.8秒（うち線を伸ばす 0.5秒）。日が変わるところで 0.6秒止まる
+var PL_W = 340, PL_H = 190, PL_L = 38, PL_R = 8, PL_T = 8, PL_B = 22; // 個人ページのグラフと同じ大きさ
+function plReduced() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+function r1(v) { return Math.round(v * 10) / 10; }
+// 1試合＝1コマの中身。レート固定の人は参考レートの推移（個人ページのグラフと同じ）
+function playFrames(id) {
+  var p = P(id), hist = (p.fixed ? (S.virtual_history || {})[id] : S.history[id]) || [];
+  if (!hist.length) return null;
+  var mById = {}; S.matches.forEach(function (m) { mById[m.id] = m; });
+  var start = r1(hist[0].rating - hist[0].delta), best = start, streak = 0, w = 0, l = 0, fr = [];
+  hist.forEach(function (x, k) {
+    var m = mById[x.match_id] || { team1: [id], team2: [], winner: 0 }, my = m.team1.indexOf(id) >= 0 ? 1 : 2, won = m.winner === my, dk = dayKey(x.at);
+    if (won) { w++; streak++; } else { l++; streak = 0; }
+    var opps = (my === 1 ? m.team2 : m.team1).map(function (o) {
+      var q = P(o), y = rateAt(o, x.match_id); // 相手のその試合の前のレート
+      return { name: q.name, rate: q.fixed ? q.rating + '（固定）' : y ? String(r1(y.rating - y.delta)) : '' };
+    });
+    fr.push({ at: x.at, day: dk, newDay: !k || fr[k - 1].day !== dk, rating: x.rating, delta: x.delta, before: r1(x.rating - x.delta), won: won, m: m, my: my, opps: opps,
+      mates: (my === 1 ? m.team1 : m.team2).filter(function (y) { return y !== id; }), w: w, l: l, best: k > 0 && x.rating > best, streak: streak });
+    if (x.rating > best) best = x.rating;
+  });
+  var ds = 0; // その日の最後の試合に、その日の増減と試合数
+  fr.forEach(function (f, k) { if (f.newDay) ds = k; var nx = fr[k + 1]; if (!nx || nx.day !== f.day) f.dayEnd = { d: r1(f.rating - fr[ds].before), n: k - ds + 1 }; });
+  var pts = [start].concat(fr.map(function (f) { return f.rating; })), N = fr.length;
+  var tk = rateTicks(Math.min.apply(null, pts), Math.max.apply(null, pts)); // 目盛りは最初から全期間で固定（設計書 Q3）
+  return { id: id, fixed: !!p.fixed, start: start, fr: fr, pts: pts, N: N, tk: tk,
+    X: function (i) { return PL_L + (PL_W - PL_L - PL_R) * (i / N); },
+    Y: function (v) { return PL_T + (PL_H - PL_T - PL_B) * (1 - (v - tk.lo) / (tk.hi - tk.lo)); } };
+}
+// グラフの目盛り（縦はレート、横は試合数）。個人ページのレート推移と同じ
+function meGrid(X, Y, tk, nM, W, H, L, Rt, T, B) {
+  var g = '';
+  for (var gv = tk.lo; gv <= tk.hi; gv += tk.step) {
+    g += '<line x1="' + L + '" x2="' + (W - Rt) + '" y1="' + Y(gv).toFixed(1) + '" y2="' + Y(gv).toFixed(1) + '" stroke="var(--line)" stroke-width="1"/>' +
+      '<text x="' + (L - 6) + '" y="' + (Y(gv) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + gv + '</text>';
+  }
+  var xs = Math.max(1, Math.ceil(nM / 5)); // 横軸: 試合数の目盛り（最大6本程度）
+  for (var gi = 0; gi <= nM; gi += xs) {
+    g += '<line x1="' + X(gi).toFixed(1) + '" x2="' + X(gi).toFixed(1) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 4"/>' +
+      '<text x="' + X(gi).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (gi === 0 ? 'start' : gi + xs > nM ? 'end' : 'middle') + '" font-size="11" fill="var(--muted)">' + (gi === 0 ? '開始' : gi + '試合') + '</text>';
+  }
+  return g;
+}
+function plView(D) {
+  var days = []; D.fr.forEach(function (f, k) { if (f.newDay) days.push(k); });
+  var last = days[days.length - 1], lab = []; // シークバーの下の日付: 最初と最後の日と、その間を重ならないように（間隔 18% 以上）
+  days.forEach(function (k) { if (k === last || !lab.length || ((k - lab[lab.length - 1]) / D.N >= 0.18 && (last - k) / D.N >= 0.18)) lab.push(k); });
+  if (lab.length > 1 && (last - lab[lab.length - 2]) / D.N < 0.18) lab.splice(lab.length - 2, 1); // 最初の日と最後の日が近いとき
+  var pos = function (k) { return (k / D.N * 100).toFixed(2) + '%'; };
+  return '<div class="pl" id="pl"><div class="plhead"><b id="plDate"></b><span id="plCount" class="muted"></span><span id="plWL" class="muted"></span><button class="plclose" data-pl="close" aria-label="再生を閉じる">×</button></div>' +
+    '<svg class="chart" id="plChart" viewBox="0 0 ' + PL_W + ' ' + PL_H + '">' + meGrid(D.X, D.Y, D.tk, D.N, PL_W, PL_H, PL_L, PL_R, PL_T, PL_B) +
+    '<g id="plDays"></g><g id="plDots"></g><polyline id="plLine" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points=""/>' +
+    '<circle id="plNow" r="5" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>' +
+    '<text id="plLab" text-anchor="middle" font-size="12" font-weight="700" stroke="var(--card)" stroke-width="3" paint-order="stroke"></text>' +
+    '<text id="plBanner" x="' + ((PL_W + PL_L) / 2) + '" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="var(--accent)" stroke="var(--card)" stroke-width="4" paint-order="stroke"></text></svg>' +
+    '<div class="plctl"><button data-pl="first" aria-label="最初から">⏮</button><button data-pl="prev" aria-label="1試合戻る">‹</button><button data-pl="toggle" id="plToggle" class="plmain" aria-label="再生・一時停止"></button><button data-pl="next" aria-label="1試合進む">›</button>' +
+    '<span class="seg plspeed">' + PL_SPEEDS.map(function (v) { return '<button data-plspeed="' + v + '">×' + v + '</button>'; }).join('') + '</span></div>' +
+    '<div class="plseek"><div class="plmarks">' + days.slice(1).map(function (k) { return '<i style="left:' + pos(k) + '"></i>'; }).join('') + '</div>' +
+    '<input type="range" id="plSeek" min="0" max="' + D.N + '" step="1" value="0" aria-label="試合を選ぶ">' +
+    '<div class="pldays">' + lab.map(function (k, j) { var at = D.fr[k].at, pp = jstParts(at); return '<span class="' + (j === 0 ? 'l' : j === lab.length - 1 && lab.length > 1 ? 'r' : '') + '" style="left:' + pos(k) + '">' + pp.m + '/' + pp.d + '</span>'; }).join('') + '</div></div>' +
+    '<div class="plcard" id="plCard"></div></div>';
+}
+function plDur(i) { var nx = PL.D.fr[i]; return (nx && nx.newDay && i > 0 ? PL_DAY : 0) + PL_STEP; }
+function plFrac() { // 次の試合の線をどこまで伸ばしたか（0〜1）
+  var nx = PL.D.fr[PL.i]; if (!nx || !PL.ms) return 0;
+  var pre = nx.newDay && PL.i > 0 ? PL_DAY : 0;
+  if (PL.ms < pre) return 0;
+  return plReduced() ? 1 : Math.min(1, (PL.ms - pre) / PL_DRAW);
+}
+function plCur() { return PL.i + (plFrac() > 0 ? 1 : 0); } // 画面に出している試合数
+function plCardHtml(D, cur) {
+  var fx = D.fixed ? '参考 ' : '';
+  if (!cur) return '<div class="muted">開始 ' + fx + 'レート <b class="plbig">' + D.start + '</b></div><div class="muted">▶ で1試合目から再生します</div>';
+  var f = D.fr[cur - 1], m = f.m, my = f.my;
+  var legs = my === 1 ? m.legs1 + '-' + m.legs2 : m.legs2 + '-' + m.legs1;
+  var pts = m.leg_scores && m.leg_scores.length ? m.leg_scores.map(function (x) { return x[my - 1] + '-' + x[2 - my]; }).join(' / ') : '';
+  var hl = f.best ? '★ 最高レート更新' : f.streak >= 3 ? f.streak + '連勝' : f.dayEnd ? 'この日 ' + (f.dayEnd.d > 0 ? '+' : f.dayEnd.d < 0 ? '' : '±') + f.dayEnd.d + '・' + f.dayEnd.n + '試合' : '';
+  var sub = [f.mates.length ? '味方: ' + names(f.mates) : f.opps.length > 1 ? '1人で出場' : '個人戦', pts].filter(Boolean).join('　');
+  return '<div class="plres"><span class="rres ' + (f.won ? 'up' : 'down') + '">' + (f.won ? '○勝' : '●負') + '</span> <b>' + (m.legs1 !== undefined ? legs : '') + '</b> ' +
+    '<span>vs ' + (f.opps.length ? f.opps.map(function (o) { return esc(o.name) + (o.rate ? '<small class="muted">（' + o.rate + '）</small>' : ''); }).join('・') : '-') + '</span></div>' +
+    '<div class="muted plsub">' + sub + '</div>' +
+    '<div class="plrate">' + fx + f.before + ' → <b class="plbig">' + f.rating + '</b>（' + (f.delta === 0 ? '±0' : sgn(r1(f.delta))) + '）' + (hl ? '<span class="plhl">' + hl + '</span>' : '') + '</div>';
+}
+function plSumHtml(D) {
+  var hi = 0, lo = 0, bd = null;
+  D.pts.forEach(function (v, k) { if (v > D.pts[hi]) hi = k; if (v < D.pts[lo]) lo = k; });
+  D.fr.forEach(function (f) { if (f.dayEnd && f.dayEnd.d > 0 && (!bd || f.dayEnd.d > bd.dayEnd.d)) bd = f; });
+  var when = function (k) { if (!k) return '開始'; var pp = jstParts(D.fr[k - 1].at); return pp.m + '/' + pp.d; };
+  var last = D.fr[D.N - 1], tot = r1(last.rating - D.start);
+  return '<div class="plsum"><b>まとめ</b><div>期間中 ' + (D.fixed ? '参考 ' : '') + D.start + ' → ' + last.rating + '（<b>' + (tot === 0 ? '±0' : sgn(tot)) + '</b>）</div>' +
+    '<div>最高 ' + D.pts[hi] + '（' + when(hi) + '）／最低 ' + D.pts[lo] + '（' + when(lo) + '）</div>' +
+    '<div>' + D.N + '試合 ' + last.w + '勝' + last.l + '敗' + (bd ? '　いちばん上がった日 ' + when(D.fr.indexOf(bd) + 1) + '（' + sgn(bd.dayEnd.d) + '）' : '') + '</div></div>';
+}
+function plDraw() {
+  if (!PL || !PL.D) return;
+  var svg = document.getElementById('plChart'); if (!svg) return;
+  var D = PL.D, i = PL.i, frac = plFrac(), cur = plCur(), X = D.X, Y = D.Y;
+  var pts = D.pts.slice(0, i + 1).map(function (v, k) { return [X(k), Y(v)]; });
+  if (frac > 0) pts.push([X(i + frac), Y(D.pts[i] + (D.pts[i + 1] - D.pts[i]) * frac)]);
+  var endP = pts[pts.length - 1];
+  document.getElementById('plLine').setAttribute('points', pts.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' '));
+  var now = document.getElementById('plNow'); now.setAttribute('cx', endP[0].toFixed(1)); now.setAttribute('cy', endP[1].toFixed(1));
+  if (PL.drawnI !== i) { // 日の区切りの縦線と、描き終えた試合の点（40試合まで）は試合が進んだときだけ描き直す
+    PL.drawnI = i;
+    document.getElementById('plDays').innerHTML = D.fr.map(function (f, k) {
+      if (!f.newDay || !k || k > i) return '';
+      var x = ((X(k) + X(k + 1)) / 2).toFixed(1);
+      return '<line x1="' + x + '" x2="' + x + '" y1="' + PL_T + '" y2="' + (PL_H - PL_B) + '" stroke="var(--accent)" stroke-opacity=".25" stroke-width="1"/>';
+    }).join('');
+    document.getElementById('plDots').innerHTML = D.N <= 40 ? D.pts.slice(1, i + 1).map(function (v, k) { return '<circle cx="' + X(k + 1).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="2.5" fill="var(--accent)"/>'; }).join('') : '';
+  }
+  var lab = document.getElementById('plLab'), f = cur ? D.fr[cur - 1] : null;
+  if (f) {
+    var lx = Math.max(PL_L + 24, Math.min(PL_W - PL_R - 24, endP[0])), ly = endP[1] - 10 < 16 ? endP[1] + 20 : endP[1] - 10;
+    lab.setAttribute('x', lx.toFixed(1)); lab.setAttribute('y', ly.toFixed(1));
+    lab.innerHTML = f.rating + ' <tspan fill="' + (f.delta > 0 ? 'var(--win)' : f.delta < 0 ? 'var(--lose)' : 'var(--muted)') + '">' + (f.delta > 0 ? '+' : f.delta < 0 ? '' : '±') + r1(f.delta) + '</tspan>';
+    lab.setAttribute('fill', 'var(--ink)');
+  } else lab.textContent = '';
+  var nx = D.fr[i], ban = document.getElementById('plBanner'), showBan = nx && nx.newDay && i > 0 && PL.ms > 0 && PL.ms < PL_DAY + PL_DRAW;
+  ban.textContent = showBan ? dayLabel(nx.at) : '';
+  document.getElementById('plDate').textContent = f ? dayLabel(f.at) : '開始';
+  document.getElementById('plCount').textContent = cur + ' / ' + D.N + '試合';
+  document.getElementById('plWL').textContent = f ? f.w + '勝' + f.l + '敗' : '';
+  var tg = document.getElementById('plToggle'); tg.textContent = PL.on ? '❚❚' : '▶';
+  var sk = document.getElementById('plSeek'); if (Number(sk.value) !== cur) sk.value = cur;
+  document.querySelectorAll('#pl [data-plspeed]').forEach(function (b) { b.classList.toggle('on', Number(b.dataset.plspeed) === plSpeed); });
+  var key = cur + (PL.done ? 'e' : '');
+  if (PL.cardKey !== key) {
+    PL.cardKey = key;
+    var cd = document.getElementById('plCard');
+    cd.innerHTML = plCardHtml(D, cur) + (PL.done ? plSumHtml(D) : '');
+    cd.classList.toggle('lost', !!f && !f.won);
+  }
+}
+function plTick(t) {
+  if (!PL || !PL.on) return;
+  var dt = PL.last ? Math.min(100, t - PL.last) : 0; PL.last = t;
+  PL.ms += dt * plSpeed;
+  while (PL.on && PL.ms >= plDur(PL.i)) {
+    PL.ms -= plDur(PL.i); PL.i++;
+    if (PL.i >= PL.D.N) { PL.i = PL.D.N; PL.ms = 0; PL.on = false; PL.done = true; } // 最後まで行ったら止めて、まとめを出す
+  }
+  plDraw();
+  if (PL.on) PL.raf = requestAnimationFrame(plTick);
+}
+function plPlay() {
+  if (PL.i >= PL.D.N) { PL.i = 0; PL.ms = 0; } // 最後まで見たあとの ▶ は最初から
+  PL.on = true; PL.done = false; PL.last = 0;
+  cancelAnimationFrame(PL.raf); PL.raf = requestAnimationFrame(plTick); plDraw();
+}
+function plPause() { // 止めたときは、線を伸ばしている途中の試合まで描き終えた形にする
+  if (!PL || !PL.on) return;
+  PL.on = false; cancelAnimationFrame(PL.raf);
+  if (plFrac() > 0) PL.i++;
+  PL.ms = 0; plDraw();
+}
+function plSeek(i) {
+  if (!PL) return;
+  PL.on = false; cancelAnimationFrame(PL.raf);
+  PL.i = Math.max(0, Math.min(PL.D.N, i)); PL.ms = 0; PL.done = false; plDraw();
+}
+function plStop() { if (PL) { cancelAnimationFrame(PL.raf); PL = null; } }
+// 画面を描き直したあと: ほかのタブ・ほかの選手に移ったら再生をやめる。そうでなければ今の位置を描く
+function plAfterRender() {
+  if (!PL) return;
+  if (tab !== 'me' || scoreView || meView !== PL.id || !document.getElementById('plChart')) { plStop(); return; }
+  PL.drawnI = PL.cardKey = null; plDraw();
+}
 function viewMe() {
   var s = S.settings, id = meView;
   // 選手を選ぶ: 名前で絞り込み + リスト（レートつき）
@@ -1836,24 +2029,16 @@ function viewMe() {
     var pts = [hist[0].rating - hist[0].delta].concat(hist.map(function (x) { return x.rating; }));
     var lo0 = Math.min.apply(null, pts), hi0 = Math.max.apply(null, pts);
     // 目盛り: 10・20・25・50・100 のうち、線が3〜6本になる間隔
-    var tk = rateTicks(lo0, hi0), stepV = tk.step, lo = tk.lo, hi = tk.hi;
+    var tk = rateTicks(lo0, hi0), lo = tk.lo, hi = tk.hi;
     var W = 340, H = 190, L = 38, Rt = 8, T = 8, B = 22; // 横幅をスマホの画面幅に近くして、目盛りの文字が小さくなりすぎないようにする
     var X = function (i) { return L + (W - L - Rt) * (pts.length === 1 ? 0.5 : i / (pts.length - 1)); };
     var Y = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); };
-    var grid = '';
-    for (var gv = lo; gv <= hi; gv += stepV) {
-      grid += '<line x1="' + L + '" x2="' + (W - Rt) + '" y1="' + Y(gv).toFixed(1) + '" y2="' + Y(gv).toFixed(1) + '" stroke="var(--line)" stroke-width="1"/>' +
-        '<text x="' + (L - 6) + '" y="' + (Y(gv) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + gv + '</text>';
-    }
-    // 横軸: 試合数の目盛り（最大6本程度）
-    var nM = pts.length - 1, xs = Math.max(1, Math.ceil(nM / 5));
-    for (var gi = 0; gi <= nM; gi += xs) {
-      grid += '<line x1="' + X(gi).toFixed(1) + '" x2="' + X(gi).toFixed(1) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 4"/>' +
-        '<text x="' + X(gi).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (gi === 0 ? 'start' : gi + xs > nM ? 'end' : 'middle') + '" font-size="11" fill="var(--muted)">' + (gi === 0 ? '開始' : gi + '試合') + '</text>';
-    }
+    var grid = meGrid(X, Y, tk, pts.length - 1, W, H, L, Rt, T, B);
     var chartLine = pts.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' ');
     var dots = pts.length <= 40 ? pts.map(function (v, i) { return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="2.5" fill="var(--accent)"/>'; }).join('') : '';
-    body = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '">' + grid + '<polyline fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" points="' + chartLine + '"/>' + dots + '</svg>' +
+    // 再生（設計書 個人ページ_レート推移の再生）: 再生中は同じ場所のグラフがアニメーションに変わる
+    if (PL && PL.id === id) { PL.D = playFrames(id); if (PL.D) PL.i = Math.min(PL.i, PL.D.N); else plStop(); }
+    body = PL && PL.id === id ? plView(PL.D) : '<div class="plstart"><button class="btn small" data-pl="open">▶ 再生</button></div><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '">' + grid + '<polyline fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" points="' + chartLine + '"/>' + dots + '</svg>' +
       '<div class="row muted" style="justify-content:space-between"><span>最低 ' + lo0 + '</span><span>最高 ' + hi0 + '</span></div>';
   }
   // 日ごとの増減（日本時間の日付ごと。新しい日が上）
@@ -2479,6 +2664,7 @@ mainEl.addEventListener('click', function (e) {
     return;
   }
 });
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') plPause(); }); // 画面を閉じたら再生を止める
 document.addEventListener('visibilitychange', function () {
   if (tab !== 'sched') return;
   if (document.visibilityState === 'hidden') schLeave(); else schEnter();
@@ -2492,6 +2678,7 @@ document.getElementById('reloadBtn').addEventListener('click', function () {
   var b = this;
   if (b.disabled) return;
   b.disabled = true; b.classList.add('busy');
+  plStop(); // 「更新」を押したら再生をやめて最新にする
   var jobs = [call('state').then(function (d) { S = d; render(); })];
   if (tab === 'sched') jobs.push(loadSched());
   Promise.all(jobs).then(function () { toast('最新の情報にしました'); })
@@ -2533,6 +2720,25 @@ document.getElementById('main').addEventListener('click', function (e) {
   b = e.target.closest('[data-stsort]');
   if (b) { var k = b.dataset.stsort; statsSort = statsSort.key === k ? { key: k, desc: !statsSort.desc } : { key: k, desc: k !== 'rank' }; render(); }
 });
+// レート推移の再生の操作
+document.getElementById('main').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-pl],[data-plspeed],#plChart'); if (!b) return;
+  if (b.id === 'plChart') { // グラフをタップ: いちばん近い試合に飛ぶ
+    if (!PL) return;
+    var rc = b.getBoundingClientRect(), x = (e.clientX - rc.left) / rc.width * PL_W;
+    plSeek(Math.round((x - PL_L) / (PL_W - PL_L - PL_R) * PL.D.N)); return;
+  }
+  if (b.dataset.plspeed) { plSpeed = Number(b.dataset.plspeed); store('kamo_play_speed', plSpeed); plDraw(); return; }
+  var a = b.dataset.pl;
+  if (a === 'open') { PL = { id: meView, i: 0, ms: 0, on: false }; render(); if (PL) plPlay(); return; }
+  if (!PL) return;
+  if (a === 'close') { plStop(); render(); return; }
+  if (a === 'toggle') { if (PL.on) plPause(); else plPlay(); return; }
+  if (a === 'first') { plSeek(0); return; }
+  if (a === 'prev') plSeek(plCur() - 1);
+  if (a === 'next') plSeek(plCur() + 1);
+});
+document.getElementById('main').addEventListener('input', function (e) { if (e.target.id === 'plSeek') plSeek(Number(e.target.value)); });
 document.getElementById('main').addEventListener('change', function (e) { if (e.target.id === 'meView') { meView = e.target.value; store('kamo_view', meView); render(); } });
 document.getElementById('main').addEventListener('click', function (e) {
   var scl = e.target.closest('[data-scleg]');
@@ -2627,6 +2833,7 @@ setInterval(function () {
   if (document.visibilityState !== 'visible' || syncing) return;
   if (scoringId && LC[scoringId] && LC[scoringId].ver > LC[scoringId].sentVer) { queueSync(true); return; } // 未送信があれば再送
   if (scoringId || document.activeElement.matches('input,select')) return; // 入力中は画面を書き換えない
+  if (PL && PL.on) return; // レート推移の再生中は書き換えない（止めたあとはふだんどおり）
   if (tab === 'sched' && (schOpen || schForm || schBulk || schDrag)) return; // 日程の入力中・詳細を開いている間は書き換えない
   call('state').then(function (d) { S = d; render(); }).catch(function () {});
   if (tab === 'sched') loadSched();
