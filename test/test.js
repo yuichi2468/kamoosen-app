@@ -1085,5 +1085,151 @@ t('観戦用ページの書き出し: index.html に公開の手順が置き換�
   assert.ok(wf.includes('site/watch/index.html'), '公開の手順に観戦用ページがない');
 });
 
+
+console.log('■ 本戦（順位戦・タイトル戦。順位戦 設計書）');
+t('予選順位: 鴨王は参考合計の位置に入る。同じ値なら鴨王が上', () => {
+  const rk = [1700, 1650, 1600, 1550].map((v, i) => ({ player_id: 'p' + (i + 1), rank: i + 1, total: v, qualify_zone: true }));
+  rk.push({ player_id: 'p5', rank: 5, total: 1500, qualify_zone: false });
+  eq(G.computeHonsenSeeds(rk, { A: { total: 1620 } }, 4).map(s => s.id), ['p1', 'p2', 'A', 'p3', 'p4']);
+  eq(G.computeHonsenSeeds(rk, { A: { total: 1600 } }, 4).map(s => s.id), ['p1', 'p2', 'A', 'p3', 'p4']);
+  eq(G.computeHonsenSeeds(rk, { A: { total: 1400 } }, 4).map(s => s.id), ['p1', 'p2', 'p3', 'p4', 'A']);
+  eq(G.computeHonsenSeeds(rk, { A: { total: 1400 } }, 4)[4], { id: 'A', qual_rank: null, fixed: true, total: 1400 });
+});
+t('総当たり: 9人で36カード、予選順位が上の人が p1', () => {
+  const c = G.buildLeagueCards(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']);
+  eq(c.length, 36);
+  eq([c[0].p1, c[0].p2, c[35].p1, c[35].p2], ['a', 'b', 'h', 'i']);
+});
+// 1セット分の投擲。winnerFirst: 勝つ側が先に投げる。勝つ側は50点、負ける側は 20点（先に投げると25点）
+const HN = p => ({ kind: 'normal', points: p }), HX = { kind: 'miss' };
+const legW = winnerFirst => winnerFirst ? [HN(12), HN(5), HN(12), HN(5), HN(12), HN(5), HN(12), HN(5), HN(2)] : [HN(5), HN(12), HN(5), HN(12), HN(5), HN(12), HN(5), HN(12), HN(5), HN(2)];
+const legOut = winnerFirst => winnerFirst ? [HN(10), HX, HN(10), HX, HN(10), HX] : [HX, HN(10), HX, HN(10), HX]; // 負ける側が3連続ミス
+t('順位: 勝利数 → 得失セット差 → 1セット当たりの平均得点 → 予選順位。3ミスは0点・相手50点、不戦勝は50-0×2', () => {
+  const seeds = ['a', 'b', 'c', 'd'];
+  const cards = G.buildLeagueCards(seeds).map(c => Object.assign({}, c));
+  // a-b: a が 2-1（1セット目 a先攻で勝ち、2セット目 b先攻で b勝ち、3セット目 a先攻で a勝ち）
+  const mk = (card, first, throws, leg3) => ({ match_id: 'h' + card, card_id: card, status: 'done', p1: cards.find(c => c.card_id === card).p1, p2: cards.find(c => c.card_id === card).p2, first_team: first, leg3_first: leg3 || null, legOrders: [], throwList: throws, winner: '' });
+  const ms = [
+    mk('L1', 1, [].concat(legW(true), legW(true), legW(true)), 1), // a vs b: 1セット目 a(先)勝ち、2セット目 b(先)勝ち、3セット目 a(先)勝ち
+    mk('L2', 1, [].concat(legOut(true), legOut(false))),            // a vs c: a が2-0（c は3ミスで0点）
+  ];
+  ms[0].winner = 1; ms[1].winner = 1;
+  cards.find(c => c.card_id === 'L4').result = 'walkover'; cards.find(c => c.card_id === 'L4').winner = 'c'; // b vs c: c の不戦勝
+  cards.find(c => c.card_id === 'L5').result = 'forfeit'; // b vs d: 没収
+  const r = G.computeHonsen(cards, ms, seeds, {});
+  const s = id => r.standings.find(x => x.id === id);
+  const pick = x => [x.wins, x.losses, x.set_diff, x.points, x.sets, x.avg, x.remaining, x.forfeits];
+  eq(pick(s('a')), [2, 0, 3, 220, 5, 44, 1, 0]);   // 50+20+50 と 50+50
+  eq(pick(s('b')), [0, 2, -3, 90, 5, 18, 0, 1]);   // 20+50+20、不戦敗は 0点×2セット
+  eq(pick(s('c')), [1, 1, 0, 100, 4, 25, 1, 0]);   // 3ミスで0点×2、不戦勝は 50点×2
+  eq(r.standings.map(x => x.id), ['a', 'c', 'd', 'b']); // b と d は0勝。得失セット差で d が上
+  eq(r.cards.find(c => c.card_id === 'L5').status, 'forfeit');
+  eq(r.league_done, false);
+});
+t('順位: すべて同じなら予選順位', () => {
+  const cards = G.buildLeagueCards(['a', 'b', 'c']);
+  cards[0].result = 'walkover'; cards[0].winner = 'b'; cards[1].result = 'walkover'; cards[1].winner = 'a'; cards[2].result = 'walkover'; cards[2].winner = 'c';
+  const r = G.computeHonsen(cards, [], ['a', 'b', 'c'], {});
+  eq(r.standings.map(x => x.id), ['a', 'b', 'c']);
+  eq(r.league_done, true);
+});
+{
+  const mkH = () => {
+    const g = loadGas({ now: Date.parse('2026-12-11T10:00:00+09:00') });
+    g.setup();
+    ['A', 'p1', 'p2', 'p3'].forEach((id, i) => g.__sheets.players.appendRow([id, '選手' + id, '', id === 'A' ? 1800 : '', true, '']));
+    const st = g.__sheets.settings, keyRow = k => st.data.findIndex(r => r[0] === k);
+    st.data[keyRow('honsen_seeds')][1] = 'p1,A,p2,p3';
+    st.data[keyRow('admin_key')][1] = 'k';
+    return g;
+  };
+  const play = (g, cardId, first, throws, leg3) => {
+    let r = g.api('honsenStart', { card_id: cardId, first_team: first, device: 'd1' });
+    if (!r.ok) throw new Error(r.error);
+    const mid = r.data.started;
+    r = g.api('honsenSync', { match_id: mid, throws, leg3_first: leg3, leg_orders: [], base_rev: 0, device: 'd1' });
+    if (!r.ok) throw new Error(r.error);
+    return mid;
+  };
+  t('本戦API: 対戦表を作り、試合を記録すると順位表に出る。予選の matches には入らない', () => {
+    const g = mkH();
+    let r = g.api('honsenAdmin', { admin_key: 'k', op: 'cards' });
+    eq(r.ok, true, r.error);
+    eq(r.data.cards.length, 6);
+    eq(r.data.seeds.map(s => s.id), ['p1', 'A', 'p2', 'p3']);
+    eq(g.api('honsenAdmin', { admin_key: 'k', op: 'cards' }).ok, false); // 2回は作れない
+    eq(g.api('honsenStart', { card_id: 'L1', device: 'd1' }).error, '1セット目の先攻を選んでください');
+    const before = g.__sheets.matches.getLastRow();
+    play(g, 'L1', 2, [].concat(legW(true), legW(false)));   // p1 vs A: A先攻。1セット目 A(先)勝ち、2セット目 p1 先攻で A 勝ち
+    r = g.api('honsen', {});
+    eq(r.data.cards.find(c => c.card_id === 'L1').status, 'done');
+    eq(r.data.standings[0].id, 'A');
+    eq([r.data.standings[0].wins, r.data.standings[0].set_diff, r.data.standings[0].avg], [1, 2, 50]);
+    eq(g.__sheets.matches.getLastRow(), before);
+    assert.ok(g.__sheets.honsen_throws.getLastRow() > 1);
+    // 同じカードはもう始められない
+    eq(g.api('honsenStart', { card_id: 'L1', first_team: 1, device: 'd1' }).ok, false);
+  });
+  t('本戦API: 試合中の選手はほかのカードを始められない・締切後は開始できない', () => {
+    const g = mkH();
+    g.api('honsenAdmin', { admin_key: 'k', op: 'cards' });
+    eq(g.api('honsenStart', { card_id: 'L1', first_team: 1, device: 'd1' }).ok, true);
+    eq(g.api('honsenStart', { card_id: 'L2', first_team: 1, device: 'd1' }).error, 'どちらかの選手がほかの試合の途中です');
+    g.__setNow(Date.parse('2026-12-23T21:00:00+09:00'));
+    eq(g.api('honsenStart', { card_id: 'L6', first_team: 1, device: 'd1' }).error, '順位戦の試合開始の締切を過ぎています');
+    eq(g.api('honsenAdmin', { admin_key: 'k', op: 'confirmLeague' }).ok, false); // 試合中・未消化がある
+  });
+  t('本戦API: 没収・不戦勝 → 順位戦の確定 → タイトル戦（先攻は 1試合目 選ぶ・2〜4 交互・5 は1位）', () => {
+    const g = mkH();
+    g.api('honsenAdmin', { admin_key: 'k', op: 'cards' });
+    play(g, 'L1', 1, [].concat(legW(true), legW(false)));  // p1 vs A: p1 の2-0
+    eq(g.api('honsenAdmin', { admin_key: 'k', op: 'forfeitRest' }).error, '順位戦の締切前です');
+    eq(g.api('honsenAdmin', { admin_key: 'k', op: 'walkover', card_id: 'L2', winner: 'p1' }).ok, true);
+    eq(g.api('honsenAdmin', { admin_key: 'k', op: 'walkover', card_id: 'L3', winner: 'x' }).ok, false);
+    g.__setNow(Date.parse('2026-12-23T22:00:00+09:00'));
+    let r = g.api('honsenAdmin', { admin_key: 'k', op: 'forfeitRest' });
+    eq(r.ok, true, r.error);
+    eq(r.data.league_done, true);
+    eq(r.data.cards.filter(c => c.status === 'forfeit').length, 4);
+    r = g.api('honsenAdmin', { admin_key: 'k', op: 'confirmLeague' });
+    eq(r.ok, true, r.error);
+    eq([r.data.title.p1, r.data.title.p2], ['p1', 'p3']); // 1位 p1（2勝）、2位 p3（0勝・すべて没収で得失セット差0。A・p2 は −2）
+    eq(r.data.cards.filter(c => c.stage === 'title').length, 5);
+    eq(g.api('honsenStart', { card_id: 'T1', first_team: 2, device: 'd1' }).error, 'タイトル戦はまだ始まっていません');
+    g.__setNow(Date.parse('2026-12-24T10:00:00+09:00'));
+    eq(g.api('honsenStart', { card_id: 'T2', first_team: 1, device: 'd1' }).error, '前の試合が終わってから始めてください');
+    play(g, 'T1', 2, [].concat(legW(true), legW(true), legW(false)), 1); // p3先攻。1セット目 p3勝ち、2セット目 p1(先)勝ち、3セット目 p1先攻で p3勝ち
+    r = g.api('honsen', {});
+    eq(r.data.title.wins, [0, 1]);
+    const t2 = r.data.cards.find(c => c.card_id === 'T2');
+    eq(t2.auto_first, 1); // 前の試合の後攻（p1）
+    r = g.api('honsenStart', { card_id: 'T2', device: 'd1' }); // 先攻は自動
+    eq(r.ok, true, r.error);
+    eq(r.data.matches.find(m => m.id === r.data.started).first_team, 1);
+    g.api('honsenCancel', { match_id: r.data.started, device: 'd1' });
+    play(g, 'T2', 1, [].concat(legW(false), legW(true))); // p1 先攻。1セット目 p3勝ち、2セット目 p3(先)勝ち → p3 2勝
+    play(g, 'T3', 2, [].concat(legW(true), legW(false))); // T3 は p3 先攻（自動）。p3 2-0 → p3 3勝で優勝
+    r = g.api('honsen', {});
+    eq(r.data.title.wins, [0, 3]);
+    eq(r.data.title.champion, 'p3');
+    eq(r.data.cards.filter(c => c.status === 'none').map(c => c.card_id), ['T4', 'T5']);
+    eq(g.api('honsenStart', { card_id: 'T4', device: 'd1' }).ok, false);
+  });
+  t('本戦: 5試合目の先攻は順位戦1位（p1）', () => {
+    const cards = [1, 2, 3, 4, 5].map(n => ({ card_id: 'T' + n, stage: 'title', game_no: n, p1: 'x', p2: 'y' }));
+    const r = G.computeHonsen(cards, [], ['x', 'y'], {});
+    eq(r.cards.map(c => c.auto_first), [null, null, null, null, 1]);
+  });
+}
+
+t('本戦の画面の書き出し: honsen.html に公開の手順が置き換える行があり、engine が埋め込まれている', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'honsen.html'), 'utf8');
+  const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'deploy-gas.yml'), 'utf8');
+  assert.ok(/^var API_URL = '';$/m.test(html) && /^var VIEW_ONLY = false;$/m.test(html), 'API_URL・VIEW_ONLY の行がない');
+  assert.ok(html.includes('<title>鴨王戦 本戦</title>'), 'title がない');
+  assert.ok(html.includes('/* ENGINE START') && !html.includes('ENGINE PLACEHOLDER'), 'engine が埋め込まれていない（node test/build.js）');
+  assert.ok(wf.includes('site/honsen/index.html') && wf.includes('site/honsen/watch/index.html') && wf.includes('honsen.html appsscript.json build/'), '公開の手順に本戦がない');
+});
+
 console.log(`\n${pass} 件成功 / ${fail} 件失敗`);
 process.exit(fail ? 1 : 0);

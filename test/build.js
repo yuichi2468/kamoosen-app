@@ -5,7 +5,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const engine = fs.readFileSync(path.join(root, 'engine.js'), 'utf8').trim();
 const re = /\/\* ENGINE START[\s\S]*?\/\* ENGINE END \*\//;
-for (const file of ['Code.gs', 'index.html']) {
+for (const file of ['Code.gs', 'index.html', 'honsen.html']) {
   const p = path.join(root, file);
   let s = fs.readFileSync(p, 'utf8');
   if (re.test(s)) s = s.replace(re, () => engine);

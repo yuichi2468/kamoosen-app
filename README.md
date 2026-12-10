@@ -8,10 +8,11 @@
 | ファイル | 中身 |
 |---|---|
 | `Code.gs` | Apps Script 本体（レート計算、記録の受付、シートの読み書き） |
-| `index.html` | アプリ画面 |
+| `index.html` | アプリ画面（予選） |
+| `honsen.html` | 本戦（順位戦・タイトル戦）の画面 |
 | `appsscript.json` | Apps Script の設定（タイムゾーン: 日本） |
 | `players_template.csv` | 選手一覧の入力例 |
-| `engine.js` | 1投ごとの点数計算（Code.gs と index.html に埋め込み済み。設置には不要） |
+| `engine.js` | 1投ごとの点数計算（Code.gs・index.html・honsen.html に埋め込み済み。設置には不要） |
 | `test/` | 動作確認用のテスト（設置には不要） |
 
 ## 1. スプレッドシートを用意する（5分）
@@ -100,6 +101,21 @@ GAS の URL で開くと、画面の上に「このアプリケーションは G
 
 GitHub Actions の Secrets に `GAS_DEPLOYMENT_ID` が入っていることが前提です（画面がこの ID からデータの取得先を決めます）。古い GAS の URL もそのまま使えますが、試合中の記録はスマホの中に URL ごとに保存されるので、切り替えは試合をしていないときにしてください。
 
+### 本戦（順位戦・タイトル戦）
+
+`https://<GitHubのユーザー名>.github.io/<リポジトリ名>/honsen/` が本戦の画面、`…/honsen/watch/` がその観戦用（見るだけ）です。公開のときに自動で作られます。予選の画面（ランキングの上）にも「本戦はこちら」のボタンが出ます。設計は `docs/順位戦_設計書.md`。
+
+- 予選と同じ Apps Script・スプレッドシートを使います。本戦の試合は `honsen_cards`（対戦カード）・`honsen_matches`（試合）・`honsen_throws`（1投ごと）シートに入り、予選の `matches` シートには入らないので、予選のレート・順位・成績は変わりません。
+- 最初に、メニューの「鴨王戦 > 初期設定（シート作成）」をもう一度実行してください。settings シートに本戦の項目（下の表）が追加されます。
+- 運営の手順: 「運営」ボタン（パスワードは予選と同じ）→「対戦表を作る」（予選順位もこのとき確定）→ 締切後に残った対戦を「没収」または「不戦勝」にする →「順位戦を確定」（上位2名でタイトル戦のカードができる）。
+
+| key | 内容 |
+|---|---|
+| `league_start_at` / `league_end_at` | 順位戦の開始・締切（締切以降は開始できない。始めた試合は最後まで入力できる） |
+| `title_start_at` / `title_end_at` | タイトル戦の開始・締切（締切は空欄なら無し） |
+| `honsen_seeds` | 予選順位の並び（選手IDのカンマ区切り。空欄なら予選の結果から自動。鴨王は参考合計の位置、同じ値なら鴨王が上） |
+| `league_advance` / `title_wins` | タイトル戦へ進む人数（2）・優勝に必要な勝ち数（3） |
+
 ## 4. 当日の使い方
 
 **参加者**
@@ -182,6 +198,7 @@ node test/build.js         # engine.js を直したとき、Code.gs と index.ht
 node test/ui-test.js       # 画面をブラウザで操作して確認（Playwright が必要）
 node test/sched-ui-test.js # 日程タブをブラウザで操作して確認（Playwright が必要）
 node test/rank-filter-test.js # レート推移の日ごとの増減・絞り込みの入力・ランキングの並び替え（Playwright が必要）
+node test/honsen-ui-test.js # 本戦（順位戦・タイトル戦）の画面をブラウザで操作して確認（Playwright が必要）
 ```
 
 ## よくある質問

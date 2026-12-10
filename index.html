@@ -779,6 +779,11 @@ function sendingWhat() {
 window.addEventListener('beforeunload', function (e) { if (sendingWhat()) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---- ランキング ---- */
+// 本戦（順位戦・タイトル戦）の画面へのリンク（順位戦 設計書 第2章）。GitHub Pages で公開しているときだけ出す（…/honsen/、観戦用は …/honsen/watch/）
+function honsenLink() {
+  if (!API_URL) return '';
+  return '<a class="btn wide" style="display:block;text-align:center;margin-bottom:14px;text-decoration:none" href="' + (VIEW_ONLY ? '../honsen/watch/' : 'honsen/') + '">本戦（順位戦・タイトル戦）はこちら ›</a>';
+}
 function viewRank() {
   var s = S.settings, q = n(s.qualify_count, 8);
   // 上位 q 位（同点で q 位が並ぶときはその人まで）の下に区切り線を引く。最低条件を満たしているかは問わない
@@ -790,7 +795,7 @@ function viewRank() {
   var cutTotal = S.ranking.length >= q ? S.ranking[q - 1].total : null;
   var gapCell = function (r) { if (cutTotal === null) return ''; var d = r.total - cutTotal;
     return '<td class="num rkgap' + (d > 0 ? ' gup' : d < 0 ? ' gdown' : '') + '">' + (d > 0 ? '+' + d : d < 0 ? '−' + (-d) : '±0') + '</td>'; };
-  var h = '<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">ランキング</h2>' +
+  var h = honsenLink() + '<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">ランキング</h2>' +
     '<div class="seg rksort"><button data-rksort="total" class="' + (byRate ? '' : 'on') + '">合計順</button><button data-rksort="rating" class="' + (byRate ? 'on' : '') + '">レート順</button></div></div><div class="scroll"><table class="rktable"><thead><tr><th class="num">順位</th><th>名前</th><th class="num">レート</th><th class="num">ボーナス</th><th class="num">合計</th>' + (cutTotal !== null ? '<th class="num rkgaph">' + q + '位<br>との差</th>' : '') + '<th class="num">試合数</th><th class="num">チーム戦</th></tr></thead><tbody>';
   rows.forEach(function (r, i) {
     var cls = (r.qualify_zone ? 'zone' : '') + (!byRate && i === topCount - 1 && topCount < S.ranking.length ? ' cut' : '');

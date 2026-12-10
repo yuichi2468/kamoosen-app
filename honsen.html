@@ -1,0 +1,1327 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鴨王戦 本戦</title>
+<style>
+/* CSS START — 予選アプリ（index.html）と同じ見た目 */
+:root {
+  --bg: #f6f5f1; --card: #ffffff; --ink: #1d2320; --muted: #66706b; --line: #e2e0d8;
+  --accent: #1f6f50; --accent-ink: #ffffff; --accent-soft: #e3f1ea;
+  --t1: #2a5db0; --t1-soft: #e6eefb; --t2: #b5482a; --t2-soft: #fbebe5;
+  --win: #1f7a3f; --lose: #b3261e; --warn: #8a5a00; --warn-soft: #fff4d6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif; font-size: 15px; line-height: 1.5; }
+header { background: var(--accent); color: var(--accent-ink); padding: 14px 16px 10px; }
+header { position: relative; }
+header h1 { padding-right: 112px; }
+header .sub { padding-right: 64px; }
+.hbtns { position: absolute; top: 10px; right: 12px; z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.hrow { display: flex; gap: 6px; }
+.reloadbtn { background: transparent; color: var(--accent-ink); border: 1px solid currentColor; opacity: .7; border-radius: 8px; font-size: 11px; padding: 3px 8px; cursor: pointer; }
+.reloadbtn:disabled { opacity: .4; cursor: default; }
+.reloadbtn .ri { display: inline-block; }
+.reloadbtn.busy .ri { animation: rspin .8s linear infinite; }
+@keyframes rspin { to { transform: rotate(360deg); } }
+.adminbtn { background: transparent; color: var(--accent-ink); border: 1px solid currentColor; opacity: .7; border-radius: 8px; font-size: 11px; padding: 3px 8px; cursor: pointer; }
+.adminbtn.on { opacity: 1; background: rgba(255,255,255,.15); }
+header h1 { margin: 0; font-size: 18px; letter-spacing: .04em; }
+header .sub { font-size: 12px; opacity: .85; margin-top: 2px; }
+nav { display: flex; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; overflow-x: auto; }
+nav button { flex: 1; min-width: 64px; white-space: nowrap; border: 0; background: none; padding: 12px 6px; font-size: 14px; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; }
+nav button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+main { max-width: 760px; margin: 0 auto; padding: 14px 16px 60px; }
+.logday { display: flex; justify-content: space-between; align-items: baseline; margin: 16px -14px 8px; padding: 6px 14px; background: rgba(120,120,140,.12); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 15px; }
+details.logdays:first-of-type .logday { margin-top: 4px; }
+details.logdays summary.logday { cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
+details.logdays summary.logday::-webkit-details-marker { display: none; }
+details.logdays summary.logday b::before { content: '▸'; display: inline-block; width: 1.1em; color: var(--muted); }
+details.logdays[open] summary.logday b::before { content: '▾'; }
+details.logdays:not([open]) summary.logday { margin-bottom: 0; }
+details.logdays:not([open]) + details.logdays summary.logday { margin-top: -1px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+.card h2 { font-size: 16px; margin: 0 0 10px; }
+.muted { color: var(--muted); font-size: 13px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.zone td { background: var(--accent-soft); }
+tr.cut td { border-bottom: 3px solid var(--accent); }
+.scroll { overflow-x: auto; }
+a { color: var(--accent); text-decoration: none; font-weight: 600; }
+.badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--line); color: var(--ink); margin-left: 4px; }
+.badge.ok { background: var(--accent-soft); color: var(--accent); }
+.award { border-top: 1px solid var(--line); padding: 8px 0; }
+.award .ahead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
+.award .ahead .muted { font-size: 12px; }
+.arow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 3px 0; font-size: 15px; }
+.arank { display: inline-block; min-width: 3.2em; font-size: 13px; color: var(--muted); }
+.arank.r1 { color: #b07a00; font-weight: 700; }
+.arow.prov .arank, .arow.prov .aval { opacity: .75; }
+.amore summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 2px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--accent); border: 1px solid var(--line); border-radius: 999px; background: var(--card); list-style: none; user-select: none; }
+.amore summary:active { opacity: .7; }
+.amore summary::-webkit-details-marker { display: none; }
+.amore summary::after { content: ''; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.amore[open] summary::after { transform: translateY(2px) rotate(-135deg); }
+.amore[open] summary { margin-bottom: 4px; }
+.amore .when-open, .amore[open] .when-closed { display: none; }
+.amore[open] .when-open { display: inline; }
+.cancelrow { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line); text-align: center; }
+.cancelrow p { margin: 4px 0 0; font-size: 12px; }
+.aval { margin-left: auto; font-variant-numeric: tabular-nums; }
+.adet { flex-basis: 100%; font-size: 12px; padding-left: 3.6em; }
+.badge.award-b { background: #fff1c9; color: #6b4a00; margin: 2px 4px 2px 0; font-size: 12px; padding: 2px 8px; border: 1px solid transparent; }
+/* 特別賞のバッジ: 1位 金・2位 銀・3位 銅・メモリアル 青。暫定は点線の枠 */
+.badge.award-b.r1 { background: #fde68a; color: #6b4a00; border-color: #e0b100; }
+.badge.award-b.r2 { background: #e5e7eb; color: #374151; border-color: #9ca3af; }
+.badge.award-b.r3 { background: #f3d2b5; color: #6b3a12; border-color: #c2814d; }
+.badge.award-b.r0 { background: #dbeafe; color: #1e3a8a; border-color: #93c5fd; }
+.badge.award-b.prov { border-style: dashed; opacity: .85; }
+.stat small { display: block; font-size: 12px; font-weight: 400; }
+.stat.stat2 { grid-template-columns: 1fr 1fr; row-gap: 12px; }
+.ebrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.ebrow .ebpt { margin-left: auto; color: var(--win); }
+.ebrow .ebnext { flex-basis: 100%; font-size: 12px; }
+.ebrow.tap { cursor: pointer; }
+.ebtog { font-size: 12px; white-space: nowrap; }
+.eblist { padding: 4px 0 10px; }
+.chip.off { opacity: .6; border-style: dashed; }
+.rktable th, .rktable td { padding-left: 4px; padding-right: 4px; }
+.rkbonus { color: var(--win); }
+.rkgap { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rkgap.gup { color: var(--win); }
+.rkgap.gdown { color: var(--lose); }
+.rkgaph { line-height: 1.2; white-space: nowrap; }
+/* 成績タブ: 全体成績の表（375px 幅で横スクロールなしで見られるよう、1画面に名前＋5列まで） */
+.seg.stsw { display: flex; margin-bottom: 14px; } .seg.stsw button { flex: 1; white-space: nowrap; }
+/* 成績タブ: 全員のレート推移（名前のボタン・グラフの吹き出し・日ごとの表） */
+details.rtpick { border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; margin: 8px 0; }
+details.rtpick > summary { cursor: pointer; list-style: none; font-size: 14px; }
+details.rtpick > summary::-webkit-details-marker { display: none; }
+details.rtpick > summary::before { content: '▸ '; color: var(--muted); }
+details.rtpick[open] > summary::before { content: '▾ '; }
+details.rtpick > summary .rtcur { margin-left: 4px; color: var(--muted); }
+.rtchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.rtchips button { border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 3px 10px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.rtchips button.on { border-color: var(--ink); font-weight: 700; }
+.rtkey { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.rtzoom { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 4px 0; font-size: 13px; }
+.rtzoom button { border: 1px solid var(--line); background: var(--card); border-radius: 8px; width: 34px; height: 30px; font-size: 17px; color: var(--ink); cursor: pointer; }
+.rtzoom button:disabled { opacity: .35; cursor: default; }
+.rtwrap { display: flex; } .rtwrap svg { display: block; flex: none; }
+.rtscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; flex: 1; } .rtplot { position: relative; }
+.rttip { position: absolute; top: 4px; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 12px; pointer-events: none; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.rttbl { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; margin: 8px -14px 0; } .rttbl table { border-collapse: separate; border-spacing: 0; font-size: 12px; line-height: 1.25; } /* 1画面に多く入るよう小さめ */
+.rttbl th, .rttbl td { padding: 3px 5px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; background: var(--card); }
+.rttbl th:first-child, .rttbl td:first-child { position: sticky; left: 0; text-align: left; z-index: 1; border-right: 1px solid var(--line); cursor: pointer; }
+/* 日付の行は、ページを下にスクロールしても画面上のタブの下に残す（ずらす量 --stoff は JS で入れる。「すべて」の表と同じ） */
+.rttbl thead th { position: sticky; top: var(--stoff, 0px); z-index: 2; box-shadow: inset 0 -1px 0 var(--line); }
+.rttbl thead th:first-child { z-index: 3; }
+.rttbl td small b { font-weight: 400; } .rttbl td.rup small b { color: var(--win); } .rttbl td.rdown small b { color: var(--lose); } /* 増減の数字は色、背景はうすく（JS で濃さを入れる） */
+.rttbl th { font-size: 11px; font-weight: 600; } .rttbl td small { display: block; font-size: 10px; letter-spacing: -.02em; color: var(--muted); } .rttbl td.idle { color: var(--muted); }
+.rttbl tr.on td:first-child { font-weight: 700; }
+.logtotal { margin: -4px 0 4px; font-size: 14px; } .logtotal b { font-size: 18px; }
+.stview { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.stview button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 11px; font-size: 13px; cursor: pointer; }
+.stview button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.sttable { font-size: 13px; table-layout: auto; }
+.sttable th, .sttable td { padding: 6px 3px; }
+.sttable th { white-space: normal; line-height: 1.25; vertical-align: bottom; }
+.sttable th[data-stsort] { cursor: pointer; user-select: none; }
+.sttable th.on { color: var(--accent); }
+.sttable td.strk { color: var(--muted); font-size: 12px; width: 2.2em; }
+.sttable td.stnm { max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; }
+.sttable td small { display: block; font-size: 10px; color: var(--muted); line-height: 1.1; }
+.sttable td.na { color: var(--muted); }
+/* 各列の上位3人（1〜3位の色分け 設計書）: 金・銀・銅の淡い色。文字の色は変えない */
+:root { --top1: #fbefc4; --top2: #e8ecf1; --top3: #f7e3d2; }
+.stlegend { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; font-size: 11px; color: var(--muted); }
+.stlegend .sttop { padding: 1px 6px; border-radius: 4px; color: var(--ink); }
+.stlegend .sttop:last-of-type { margin-right: 4px; }
+.sttop.top1 { background: var(--top1); } .sttop.top2 { background: var(--top2); } .sttop.top3 { background: var(--top3); }
+.sttable td.top1 { background: var(--top1); } .sttable td.top2 { background: var(--top2); } .sttable td.top3 { background: var(--top3); }
+.sttable td.top1 { font-weight: 700; }
+.sttable tr.stfx td { background: var(--bg); }
+/* 見出しは下にスクロールしても上に残す（画面上のタブの下） */
+.sttable:not(.wide) thead th { position: sticky; top: var(--navh, 48px); background: var(--card); z-index: 2; box-shadow: inset 0 -1px 0 var(--line); }
+/* すべて（横スクロール）: 表は横にだけスクロール。順位と名前は左に固定（幅は px で固定して見出しと行をそろえる）。
+   見出しはページを下にスクロールしても上に残るよう、ずらす量（--stoff）をスクロールに合わせて JS で入れる */
+.stwide { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); }
+.sttable.wide { width: auto; border-collapse: separate; border-spacing: 0; }
+.sttable.wide th, .sttable.wide td { padding: 6px 6px; border-bottom: 1px solid var(--line); }
+.sttable.wide th { white-space: nowrap; }
+.sttable.wide .strk, .sttable.wide .stnm { position: sticky; background: var(--card); z-index: 1; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+.sttable.wide .strk { left: 0; width: 42px; min-width: 42px; max-width: 42px; }
+.sttable.wide thead .strk { white-space: normal; text-overflow: clip; }
+.sttable.wide .stnm { left: 42px; width: 76px; min-width: 76px; max-width: 76px; border-right: 1px solid var(--line); }
+.sttable.wide tr.stfx .strk, .sttable.wide tr.stfx .stnm { background: var(--bg); }
+.sttable.wide thead th { position: sticky; background: var(--card); z-index: 2; }
+.sttable.wide thead tr.stgrp th { top: var(--stoff, 0px); height: 28px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; text-align: left; color: var(--ink); border-left: 1px solid var(--line); }
+.sttable.wide thead tr.sthd th { top: calc(var(--stoff, 0px) + 28px); }
+.sttable.wide thead .strk, .sttable.wide thead .stnm { z-index: 3; }
+.sttable.wide tr.stgrp th span { position: sticky; left: 126px; } /* グループ名は横にスクロールしても見えるように */
+.sttable.wide tr.stgrp th.strk, .sttable.wide tr.stgrp th.stnm { border-left: 0; }
+.heroproj { font-size: 13px; margin-top: 2px; }
+.heroproj b { color: var(--win); }
+.ba { font-size: 12px; color: var(--muted); font-weight: 400; line-height: 1.4; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.ba span { margin-right: 10px; white-space: nowrap; }
+.hm { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.hm.void { opacity: .6; }
+.hmhead { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.hmhead .badge { font-size: 11px; padding: 1px 6px; }
+.hmhead .sclink { margin-left: auto; }
+.hmvs { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: start; }
+.hmside { min-width: 0; }
+.hmside.t2 { text-align: right; }
+.hmside .ba span { display: block; margin-right: 0; }
+.ba .vba { color: var(--accent); white-space: normal; }
+.ba .vba i { font-style: normal; white-space: nowrap; display: inline-block; }
+.hmname { font-size: 15px; }
+.hmside.t1 .hmname { color: var(--t1); } .hmside.t2 .hmname { color: var(--t2); }
+.hmside.win .hmname { font-weight: 800; }
+.hmside.lose .hmname { opacity: .55; }
+.hmmid { text-align: center; padding-top: 2px; }
+.hmlegs { font-size: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.1; }
+.hmlegs b { font-weight: 800; }
+.hmlegs span { font-weight: 500; color: var(--muted); }
+.hmlegs i { font-style: normal; color: var(--muted); margin: 0 4px; font-size: 16px; }
+.hmsetsc { margin-top: 3px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.35; }
+.hmsetsc span { display: block; white-space: nowrap; }
+.hmdelta { font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; }
+.hmdelta.up { color: var(--win); } .hmdelta.down { color: var(--lose); }
+.hmsets { font-size: 12px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.sclink { font-size: 13px; white-space: nowrap; margin-left: 6px; }
+.sctabs { display: flex; gap: 6px; margin: 10px 0 6px; flex-wrap: wrap; }
+.sctabs button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 4px 10px; font-size: 13px; }
+.sctabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sctwrap { margin-top: 6px; }
+.sctwrap.live { max-height: 300px; overflow-y: auto; -webkit-overflow-scrolling: touch; border-radius: 8px; }
+.sctitle { font-weight: 700; margin: 12px 0 4px; font-size: 14px; }
+.sct { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; table-layout: fixed; }
+.sct th, .sct td { border: 1px solid #9aa19d; text-align: center; padding: 3px 1px; white-space: normal; }
+.sct thead th { background: var(--card); font-size: 12px; font-weight: 600; position: sticky; top: 0; z-index: 1; box-shadow: inset 0 0 0 999px rgba(120,120,140,.12); }
+.sct thead tr:first-child th { font-size: 13px; font-weight: 700; height: 25px; }
+.sct thead tr:nth-child(2) th { top: 25px; }
+.sct col.tcol { width: 1.8em; }
+.sct col.totcol { width: 2.4em; }
+.sct th.tsep, .sct td.tsep { border-left: 3px double #9aa19d; }
+.sct th.pname { vertical-align: top; padding: 4px 0; font-size: 12px; line-height: 1.15; }
+.sct th.pnone { font-size: 11px; }
+.sct td.tno { color: var(--muted); font-size: 12px; }
+.sct tbody tr:nth-child(even) td { background: rgba(120,120,120,.08); }
+.sct td.pt { font-size: 15px; }
+.sct td.tot { font-size: 17px; font-weight: 800; }
+.sct td.tot small { display: block; font-size: 10px; font-weight: 600; }
+.sct tbody tr td.c-ok { background: rgba(59,130,246,.20); }
+.sct tbody tr td.c-m1 { background: rgba(234,179,8,.30); }
+.sct tbody tr td.c-m2 { background: rgba(239,68,68,.28); }
+.sct tbody tr td.c-out { background: rgba(153,27,27,.55); color: #fff; }
+.sct tbody tr td.c-bust { background: rgba(249,115,22,.35); }
+.sct tbody tr td.c-win { background: rgba(34,197,94,.35); }
+.sclegend { font-size: 11px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.sclegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 2px; vertical-align: -1px; }
+.ebrow.ebtotal { font-weight: 700; }
+.mepick { display: grid; gap: 8px; }
+.mepick input, .mepick select { width: 100%; }
+.hero { border: 2px solid var(--accent); }
+.herotop { font-size: 13px; }
+.heroname { font-size: 20px; font-weight: 800; margin: 2px 0 2px; }
+.herorate b { font-size: 24px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.herobadges { margin-top: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 4px; text-align: center; }
+.tile span { display: block; font-size: 11px; }
+.tile b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; margin: 1px 0; }
+.tile small { display: block; font-size: 10px; }
+.tile.win b { color: var(--win); } .tile.lose b { color: var(--lose); }
+.setbd { margin-bottom: 4px; }
+.setbd .setrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; text-align: center; }
+.setrow span { display: block; font-size: 13px; font-weight: 700; }
+.setrow b { font-size: 20px; }
+.setrow .win span { color: var(--win); } .setrow .lose span { color: var(--lose); }
+.setrow .soft span { opacity: .75; }
+.qtitle { margin-bottom: 4px; }
+.recent .rrow { display: grid; grid-template-columns: auto auto 1fr auto; gap: 2px 8px; align-items: baseline; padding: 8px 6px; border-top: 1px solid var(--line); }
+.recent details.logdays > .rrow:first-of-type { border-top: 0; }
+.recent details.logdays .logday { margin-bottom: 0; }
+.recent .rrow.lost { background: color-mix(in srgb, var(--lose) 6%, transparent); }
+.rdate { font-size: 12px; } .rres { font-weight: 700; }
+.rvs small { display: block; }
+.rsets { grid-column: 2 / 4; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rdelta { grid-column: 4; grid-row: 1 / 3; font-weight: 700; text-align: right; }
+.rdelta small { display: block; font-weight: 400; font-size: 12px; white-space: nowrap; }
+details.sec > summary { cursor: pointer; font-weight: 700; font-size: 16px; list-style: none; }
+details.sec > summary::-webkit-details-marker { display: none; }
+details.sec > summary::before { content: '▸ '; color: var(--muted); }
+details.sec[open] > summary::before { content: '▾ '; }
+details.sec[open] > summary { margin-bottom: 8px; }
+.badge.warn { background: var(--warn-soft); color: var(--warn); }
+.btn { display: inline-block; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); padding: 9px 16px; border-radius: 10px; font-size: 15px; cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn.danger { border-color: var(--lose); background: transparent; color: var(--lose); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.small { padding: 5px 10px; font-size: 13px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.team { border-radius: 10px; padding: 10px; min-height: 76px; }
+.team.t1 { background: var(--t1-soft); border: 1px solid var(--t1); }
+.team.t2 { background: var(--t2-soft); border: 1px solid var(--t2); }
+.team h3 { margin: 0 0 6px; font-size: 13px; }
+.team.t1 h3 { color: var(--t1); } .team.t2 h3 { color: var(--t2); }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; margin: 2px; font-size: 13px; cursor: pointer; }
+button.teambox { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; width: 100%; text-align: left; border: 2px dashed transparent; cursor: pointer; font: inherit; color: inherit; min-height: 96px; }
+button.teambox:active { filter: brightness(.95); }
+.tbname { font-size: 15px; padding: 2px 0; }
+.tbname .muted { font-size: 12px; }
+.tbempty { color: var(--muted); font-size: 14px; padding: 14px 0; text-align: center; }
+.tplist { display: flex; flex-direction: column; gap: 5px; padding-bottom: 76px; }
+.tprow { display: grid; grid-template-columns: 1.5em 1fr auto; align-items: center; gap: 2px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; min-height: 40px; }
+.tprow .muted { font-size: 12px; }
+.tpname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tprow.on { border-width: 2px; font-weight: 700; }
+.tprow.on.t1 { border-color: var(--t1); background: color-mix(in srgb, var(--t1) 12%, var(--card)); }
+.tprow.on.t2 { border-color: var(--t2); background: color-mix(in srgb, var(--t2) 12%, var(--card)); }
+.tprow:disabled { opacity: .45; cursor: default; }
+.tpno { font-weight: 700; color: var(--muted); }
+.tpfoot { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); z-index: 15; }
+.tpfoot .btn { max-width: 720px; margin: 0 auto; display: block; width: 100%; min-height: 52px; font-size: 18px; font-weight: 700; }
+.preview { background: var(--bg); border-radius: 10px; padding: 10px; font-size: 14px; margin: 8px 0; }
+.up { color: var(--win); font-weight: 700; } .down { color: var(--lose); font-weight: 700; }
+input[type=search], input[type=number], input[type=password], select { font-size: 15px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+input[type=number] { width: 80px; }
+.match { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+.match .vs { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+.match .side { font-size: 14px; }
+.match .side.t1 { color: var(--t1); } .match .side.t2 { color: var(--t2); text-align: right; }
+.match .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.match.tap { cursor: pointer; }
+.match.tap:active { background: var(--line); }
+.tapfoot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.tapgo { font-size: 14px; font-weight: 600; color: var(--t1); }
+.match.ops { margin-top: 16px; border-style: dashed; }
+.match.ops h3 { margin: 0 0 4px; font-size: 15px; }
+.match.ops p { font-size: 12px; margin: 0 0 8px; }
+.res { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.res label { font-size: 12px; color: var(--muted); display: block; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: calc(100% - 32px); z-index: 20; display: none; }
+.toast.err { background: var(--lose); color: #fff; }
+.bar { height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.bar.done > i { background: var(--win, var(--accent)); }
+.quota { margin: 8px 0; }
+.qhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.short { color: var(--lose); }
+.met { color: var(--win); }
+.met small { font-size: 11px; margin-left: 1px; }
+.minbox { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; font-size: 14px; }
+.bar > i { display: block; height: 100%; background: var(--accent); }
+.stat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+svg.chart { width: 100%; height: auto; display: block; }
+.plstart { display: flex; justify-content: flex-end; margin: 0 0 4px; }
+.plhead { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; margin-bottom: 2px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.plhead b { font-size: 15px; }
+.plclose { margin-left: auto; border: 1px solid var(--line); background: var(--card); border-radius: 8px; width: 30px; height: 28px; font-size: 17px; line-height: 1; color: var(--muted); cursor: pointer; }
+#plChart { cursor: pointer; }
+.plctl { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
+.plctl > button { border: 1px solid var(--line); background: var(--card); border-radius: 8px; min-width: 34px; height: 34px; padding: 0 6px; font-size: 16px; color: var(--ink); cursor: pointer; }
+.plctl > button.plmain { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); min-width: 46px; }
+.plctl .seg { margin-left: auto; } .plctl .seg button { padding: 6px 7px; font-size: 13px; }
+.plseek { margin-top: 8px; }
+.plseek input { width: 100%; margin: 0; accent-color: var(--accent); display: block; }
+.plmarks, .pldays { position: relative; margin: 0 8px; }
+.plmarks { height: 5px; } .plmarks i { position: absolute; top: 0; width: 1px; height: 5px; background: var(--muted); }
+.pldays { height: 16px; font-size: 11px; color: var(--muted); } .pldays span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.pldays span.l { transform: translateX(-8px); } .pldays span.r { transform: translateX(calc(-100% + 8px)); }
+.plcard { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-variant-numeric: tabular-nums; min-height: 84px; }
+.plcard.lost { background: color-mix(in srgb, var(--lose) 6%, transparent); }
+.plsub { font-size: 13px; } .plbig { font-size: 17px; }
+.plhl { display: inline-block; font-size: 12px; background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
+.plsum { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 14px; }
+.daydelta { margin-top: 12px; }
+.daydelta table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.daydelta th { font-weight: 400; color: var(--muted); font-size: 12px; text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.daydelta td { padding: 6px; border-bottom: 1px solid var(--line); }
+.daydelta .num { text-align: right; }
+.rksort button { padding: 6px 10px; font-size: 13px; }
+.loading { text-align: center; padding: 40px; color: var(--muted); }
+/* スコア入力 */
+.seg { display: inline-flex; border: 1px solid var(--accent); border-radius: 10px; overflow: hidden; }
+.seg button { border: 0; background: var(--card); color: var(--accent); padding: 8px 12px; font-size: 14px; cursor: pointer; }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
+.opt { margin: 10px 0; display: grid; gap: 10px; }
+.chip .mini { border: 0; background: none; color: var(--muted); font-size: 14px; padding: 0 4px; cursor: pointer; }
+.board { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.board .tb { border-radius: 10px; padding: 10px; text-align: center; border: 2px solid transparent; }
+.board .tb.t1 { background: var(--t1-soft); } .board .tb.t2 { background: var(--t2-soft); }
+.board .tb.turn.t1 { border-color: var(--t1); } .board .tb.turn.t2 { border-color: var(--t2); }
+.board .big { font-size: 40px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.board .legs { font-size: 13px; color: var(--muted); }
+.dots { display: flex; justify-content: center; gap: 6px; margin: 4px 0; font-size: 30px; line-height: 1; height: 34px; align-items: center; }
+.dots span { width: 30px; text-align: center; color: var(--line); }
+.dots .x { color: var(--lose); font-weight: 900; }
+.nextbar { margin: 10px 0; padding: 8px 10px; border-radius: 10px; background: var(--bg); font-size: 15px; text-align: center; }
+.points { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 12px; }
+.points button { padding: 16px 0; border-radius: 12px; border: 2px solid var(--ink); background: var(--card); color: var(--ink); font-size: 26px; font-weight: 800; cursor: pointer; line-height: 1; }
+.points button.on { background: var(--ink); color: var(--bg); }
+.stars { font-size: 26px; line-height: 1; height: 28px; color: #c98a00; letter-spacing: 2px; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.keys .btn { width: 100%; text-align: center; }
+.keys .wide { grid-column: span 2; padding: 14px; font-size: 17px; }
+.keys.throwkeys { grid-template-columns: 1fr 2fr; }
+.keys .btn.nopt { background: var(--lose); border-color: var(--lose); color: #fff; } /* 点数を選ぶ前（押すとミス） */
+.cancelov { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.cancelbox { background: var(--card); color: var(--ink); border-radius: 14px; padding: 20px 18px; width: 100%; max-width: 340px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.cancelbox h3 { margin: 0 0 8px; font-size: 18px; }
+.cancelbox .warn { color: var(--lose); font-size: 14px; margin: 0 0 6px; font-weight: 600; }
+.cancelbox p { margin: 0 0 14px; font-size: 13px; }
+.cancelbox .btn { display: block; width: 100%; margin-top: 8px; padding: 13px; font-size: 16px; }
+.cancelbox .btn.go { background: var(--lose); border-color: var(--lose); color: #fff; }
+.olist { list-style: none; padding: 0; margin: 6px 0 0; }
+.olist li { display: flex; justify-content: space-between; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.firstpick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 12px; }
+.firstpick button { min-height: 76px; border-radius: 12px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font-size: 20px; font-weight: 700; cursor: pointer; padding: 8px; line-height: 1.3; }
+.firstpick button small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.firstpick button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.firstpick button.on small { color: var(--accent-ink); }
+.firstpick.sm button { min-height: 52px; font-size: 16px; padding: 6px; }
+.firstpick.sm button small { font-size: 12px; }
+.startrow { display: flex; gap: 10px; margin: 12px 0 10px; }
+.startrow #startBtn, .startrow #nextStep { flex: 1; min-height: 60px; font-size: 22px; font-weight: 700; border-radius: 12px; }
+.startrow #nextStep small { display: block; font-size: 13px; font-weight: 400; }
+.startrow #clearBtn { flex: 0 0 auto; }
+/* スコア入力画面: スマホ（375×667 程度）で1画面に収まる大きさ */
+body.scoring header { display: none; }
+body.scoring main { padding-top: 8px; }
+body.scoring .card { padding: 10px 12px; }
+body.scoring .board .tb { padding: 6px 4px; }
+body.scoring .board .big { font-size: 32px; }
+body.scoring .stars { font-size: 20px; height: 22px; }
+body.scoring .dots { font-size: 22px; height: 24px; margin: 2px 0; }
+body.scoring .dots span { width: 24px; }
+body.scoring .nextbar { margin: 6px 0; padding: 6px 8px; font-size: 14px; }
+body.scoring .points { gap: 6px; margin: 4px 0 8px; }
+body.scoring .points button { padding: 15px 0; font-size: 21px; border-radius: 10px; }
+body.scoring .keys { gap: 6px; }
+body.scoring .keys .btn { padding: 11px 8px; font-size: 16px; }
+body.scoring .keys.throwkeys { margin: 14px 0 20px; }
+body.scoring .keys.throwkeys .btn { padding: 21px 8px; font-size: 18px; }
+.sendnotice { position: fixed; left: 0; right: 0; top: 0; z-index: 30; background: var(--warn); color: #fff; padding: 14px 16px; text-align: center; font-size: 16px; font-weight: 700; line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.sendnotice[hidden] { display: none; }
+.warnbox { background: var(--warn-soft); color: var(--warn); border-radius: 10px; padding: 10px; margin-bottom: 10px; font-size: 14px; }
+.live { font-size: 14px; margin-top: 6px; }
+/* 日程（日程調整 設計書）: 白・黒・グレーと緑1色 */
+.schhead .row { gap: 8px; }
+.schhead select { flex: 1; min-width: 0; }
+.schfilter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.schfilter select { flex: 0 0 auto; font-size: 13px; padding: 5px 6px; }
+.schflabel { font-size: 13px; font-weight: 700; margin-right: 2px; }
+.schng { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 6px; }
+.schsh + .schng { border-top: 0; margin-top: 0; }
+.schngh { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 0; background: none; padding: 6px 0 2px; font-size: 15px; font-weight: 700; color: var(--ink); cursor: pointer; text-align: left; }
+.schngh small { font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.schng .schp { border-top: 0; padding: 4px 0 6px; }
+.schback { border: 0; background: none; color: var(--muted); font-size: 14px; padding: 0 0 6px; cursor: pointer; }
+.schmine { font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+.schnew { display: inline-block; margin-top: 10px; border: 0; border-radius: 999px; background: var(--ink); color: var(--bg); font-size: 13px; font-weight: 700; padding: 5px 12px; cursor: pointer; }
+.schcard { padding: 10px 8px; }
+.schnav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.schnav .btn { min-width: 44px; font-size: 18px; padding: 2px 10px; }
+.schgrid { table-layout: fixed; border-collapse: separate; border-spacing: 3px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.schgrid th { text-align: center; font-size: 12px; padding: 2px 0; border: 0; color: var(--ink); }
+.schgrid th.we { color: var(--muted); }
+.schgrid th.schtime { width: 2.2em; text-align: right; padding-right: 4px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.schgrid td { position: relative; height: 36px; padding: 0; text-align: center; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; font-variant-numeric: tabular-nums; line-height: 1.05; }
+.schgrid td b { font-size: 16px; }
+.schgrid td small { display: block; font-size: 9px; font-weight: 600; }
+.schgrid td.c1 { background: var(--accent-soft); color: var(--accent); }
+.schgrid td.c2 { background: var(--accent); color: #fff; border-color: var(--accent); }
+.schgrid td.mine { box-shadow: inset 0 0 0 2px var(--ink); }
+.schgrid td.past { background: #ecebe6; color: #9a9f9c; border-color: #ecebe6; }
+.schgrid td.past.mine { box-shadow: inset 0 0 0 2px #9a9f9c; }
+.schgrid td.now { outline: 2px solid var(--ink); outline-offset: 1px; }
+.schgrid .gdot { position: absolute; left: 4px; bottom: 3px; font-size: 11px; line-height: 1; }
+.schgrid td.c0 .gdot { color: var(--accent); }
+.schgearn { margin: 0 0 6px; font-size: 13px; }
+.schvia { font-size: 11px; color: var(--muted); margin-left: 4px; }
+.schgrid .ndot { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); border: 1px solid #fff; }
+.schhint { margin: 8px 4px 8px; font-size: 12px; line-height: 1.5; }
+.schmode { display: flex; width: 100%; }
+.schmode button { flex: 1; padding: 8px 4px; font-size: 14px; }
+.schgrid td.sel { background: var(--ink); color: #fff; border-color: var(--ink); }
+.schgrid td.drag { background: var(--ink); color: #fff; }
+.schfoot.withbar { padding-bottom: 76px; }
+.schbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--bg); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+.schbarin { max-width: 720px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.schbarin > span { font-size: 14px; }
+.schbarin [data-sselgo] { flex: 1; min-height: 46px; font-size: 17px; font-weight: 700; }
+.schsellist { font-size: 15px; line-height: 1.6; }
+.schfoot { text-align: center; margin-bottom: 14px; }
+.schov { position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; }
+.schsheet { background: var(--card); width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; border-radius: 14px 14px 0 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); }
+.schsh { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 17px; }
+.schx { border: 0; background: none; font-size: 24px; line-height: 1; color: var(--muted); cursor: pointer; padding: 2px 6px; }
+.schp { border-top: 1px solid var(--line); padding: 8px 0; }
+.schpn { font-size: 15px; }
+.newb { display: inline-block; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-right: 5px; vertical-align: 1px; }
+.schbox { border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; margin-top: 5px; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+.schbox span { display: block; font-size: 11px; color: var(--muted); }
+.schbox.schpf em { font-style: normal; font-size: 11px; color: var(--muted); margin-right: 4px; }
+.schbox.schpf i { font-style: normal; margin-right: 12px; }
+.schbox.schpf i:last-child { margin-right: 0; }
+.schbtns { display: flex; gap: 8px; margin-top: 12px; }
+.schbtns .btn { flex: 1; }
+.schplay { display: block; width: 100%; margin-top: 8px; }
+.schfld { margin: 10px 0; }
+.schfld > span { display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+.schchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.schchip { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 12px; font-size: 14px; cursor: pointer; }
+.schchip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.schfld input[type=text], .schfld textarea { width: 100%; margin-top: 6px; font: inherit; font-size: 15px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+.schfld .seg button { padding: 7px 10px; }
+.schq { gap: 6px; margin-bottom: 6px; }
+.schdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.schday { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; font-size: 12px; padding: 4px 0; line-height: 1.25; cursor: pointer; }
+.schday.we { color: var(--muted); }
+.schday.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.schday:disabled { opacity: .35; cursor: default; }
+.schcands { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; font-size: 14px; }
+.schcands a { font-size: 20px; line-height: 1; color: var(--muted); }
+.tpsec { font-size: 12px; color: var(--muted); font-weight: 700; margin: 6px 0 0; }
+@media (max-width: 480px) { .teams { grid-template-columns: 1fr; } .hide-sm { display: none; } }
+@media (max-width: 480px) { nav button { min-width: 0; padding: 12px 2px; font-size: 13px; } }
+.rule .ruleh { font-size: 14px; margin: 10px 0 4px; } .rule ul { margin: 0 0 6px; padding-left: 1.2em; } .rule li { margin: 4px 0; line-height: 1.6; } .rule p { line-height: 1.6; margin: 0 0 8px; }
+.viewbanner { background: var(--card); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; padding: 6px 16px; text-align: center; }
+body.viewonly header h1 { padding-right: 60px; }
+body.viewonly header .sub { padding-right: 0; }
+/* CSS END */
+/* ---- 本戦だけの見た目 ---- */
+.hlink { color: var(--accent-ink); opacity: .85; font-size: 12px; }
+.lgtable td, .lgtable th { padding-left: 4px; padding-right: 4px; }
+.lgtable tr.adv td { background: var(--accent-soft); }
+.lgtable tr.cut td { border-bottom: 3px solid var(--accent); }
+.lgtable .nm { white-space: normal; }
+.seedtag { font-size: 11px; color: var(--muted); }
+.hoshi { overflow-x: auto; margin: 0 -4px; }
+.hoshi table { font-size: 12px; width: auto; min-width: 100%; }
+.hoshi th, .hoshi td { text-align: center; padding: 4px 3px; border: 1px solid var(--line); }
+.hoshi th.rowh { text-align: left; white-space: nowrap; position: sticky; left: 0; background: var(--card); z-index: 1; }
+.hoshi th.colh { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: -1px; height: 5.5em; vertical-align: bottom; font-weight: 600; color: var(--ink); }
+.hoshi td.self { background: #ecebe5; }
+.hoshi td.w { color: var(--win); font-weight: 700; }
+.hoshi td.l { color: var(--lose); }
+.hoshi td.f { color: var(--muted); }
+.hoshi td.p { color: var(--warn); }
+.hoshi td small { display: block; font-weight: 400; font-size: 10px; color: var(--muted); }
+.hoshi td.tap { cursor: pointer; }
+.cardrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.cardrow:last-child { border-bottom: 0; }
+.cardrow .who { font-size: 15px; }
+.cardrow .who small { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.cardrow.mine .who { font-weight: 700; }
+.tscore { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; text-align: center; gap: 8px; margin: 4px 0 10px; }
+.tscore .nm { font-size: 16px; font-weight: 700; }
+.tscore .nm small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+.tscore .wins { font-size: 36px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.champ { text-align: center; background: #fde68a; color: #6b4a00; border: 1px solid #e0b100; border-radius: 10px; padding: 10px; font-weight: 800; font-size: 17px; margin-bottom: 10px; }
+.game { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+.game.tap { cursor: pointer; }
+.game.none { opacity: .5; }
+.game .gh { display: flex; justify-content: space-between; align-items: baseline; }
+.game .gh b { font-size: 15px; }
+.chooser { background: var(--warn-soft); color: var(--warn); border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 15px; }
+.adminrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.adminrow .who { flex: 1 1 100%; }
+</style>
+</head>
+<body>
+<header>
+  <div class="hbtns">
+    <div class="hrow"><button id="adminBtn" class="adminbtn" aria-label="運営メニュー">運営</button></div>
+    <button id="reloadBtn" class="reloadbtn" aria-label="最新の情報に更新"><span class="ri">↻</span> 更新</button>
+  </div>
+  <h1>鴨王戦 本戦</h1>
+  <div class="sub" id="period"></div>
+</header>
+<nav id="tabs">
+  <button data-tab="rank" class="on">順位</button>
+  <button data-tab="play">試合</button>
+  <button data-tab="title">タイトル戦</button>
+  <button data-tab="log">履歴</button>
+</nav>
+<div class="viewbanner" id="viewBanner" hidden>観戦用のページです（見るだけ）・記録は参加者用のアプリで</div>
+<main id="main"><div class="loading">読み込み中…</div></main>
+<div class="toast" id="toast"></div>
+<div class="sendnotice" id="sendNotice" role="alert" hidden></div>
+
+<script>
+/* 外部（GitHub Pages など）に置く場合は、Apps Script ウェブアプリの URL をここに入れる（公開の手順で自動で入る）。
+   Apps Script から直接開く場合（?page=honsen）は空のままでよい。 */
+var API_URL = '';
+/* 観戦用ページ（見るだけ）。GitHub Pages の …/honsen/watch/ を書き出すときだけ true になる */
+var VIEW_ONLY = false;
+
+/*
+ * 鴨王戦 本戦（順位戦・タイトル戦）の画面（順位戦 設計書）。
+ * 予選の画面（index.html）とは別のファイル。サーバー（Code.gs）とスプレッドシート、1投ごとの計算（engine.js）は予選と共有する。
+ */
+var S = null;             // サーバーから受け取った本戦の状態
+var tab = 'rank';
+var adminKey = '';
+var meId = store('kamo_h_me') || ''; // 試合タブの「自分の対戦だけ」の選手
+var startCard = null, startFirst = null; // 試合を始める画面のカードと、選んだ先攻（1 or 2）
+var scoringId = null;     // スコア入力中の試合
+var LC = {};              // 端末内の記録 { mid: { throws, leg3_first, leg_orders, base_rev, ver, sentVer, takeover, conflict, confirmEnd, draft } }
+var watchId = null, watchData = null, watchAt = 0, watchErr = false, watchTimer = null, takeArm = null;
+var WATCH_MS = 5000;
+var scoreView = null;     // 履歴などから開いたスコア表の試合ID
+var histTbl = {};         // 読み込んだ試合の投擲 { match_id: { loading, data, error } }
+var scoreSel = null;
+var cancelArm = null;
+var syncing = false, syncTimer = null, startSending = 0;
+
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+
+var VIEW_READ = { honsen: 1, honsenWatch: 1, honsenThrows: 1 };
+function call(action, payload) {
+  payload = payload || {};
+  if (VIEW_ONLY && !VIEW_READ[action]) return Promise.reject(new Error('観戦用のページでは記録できません'));
+  if (window.google && google.script && google.script.run) {
+    return new Promise(function (res, rej) {
+      google.script.run.withSuccessHandler(function (r) {
+        if (!r) return rej(new Error('サーバーから応答がありません'));
+        if (r.ok) res(r.data); else rej(new Error(r.error));
+      }).withFailureHandler(function (e) { rej(new Error('通信エラー: ' + (e && e.message ? e.message : e))); }).api(action, payload);
+    });
+  }
+  return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload }) })
+    .then(function (r) { return r.json(); })
+    .then(function (r) { if (!r.ok) throw new Error(r.error); return r.data; });
+}
+
+/* ENGINE START — 1投ごとのスコア計算（Code.gs と index.html に同じものが入る。編集は engine.js で行い、node test/build.js で反映） */
+/**
+ * 投擲の列を最初から再生して、試合の現在の状態を返す。
+ * match: {
+ *   team1, team2: [選手ID...]（1セット目の投擲順）, first_team: 1|2（1セット目の先攻）,
+ *   use_order: 個人の投擲順を入れるか, leg3_first: 1|2|null（3セット目の先攻）,
+ *   leg_orders: [[team1順, team2順], ...]（セットごとの投擲順。1セット目は省略可）
+ * }
+ * throws: [{ kind: 'normal'|'miss'|'foul', points: 1〜12 }]（投げた人・チームは順番から自動で決まる）
+ *   points の代わりに pins: [倒れたピンの番号...] でも受け付ける（1本ならその数字、2本以上なら本数）
+ */
+function molkkyReplay(match, throws) {
+  var first = Number(match.first_team) === 2 ? 2 : 1;
+  var st = {
+    leg: 1, legsWon: [0, 0], scores: [0, 0], misses: [0, 0], legScores: [], totals: [0, 0],
+    legFirst: first, turn: first, playerIdx: [0, 0], finished: false, winner: null,
+    needSetup: false, needFirst: false, needOrder: false, leg3Chooser: null,
+    orders: [], log: [], error: null
+  };
+  var teams = [match.team1 || [], match.team2 || []];
+  function orderFor(leg) {
+    var lo = match.leg_orders && match.leg_orders[leg - 1];
+    if (lo && lo[0] && lo[0].length && lo[1] && lo[1].length) return [lo[0].slice(), lo[1].slice()];
+    if (leg === 1 || (teams[0].length <= 1 && teams[1].length <= 1)) return [teams[0].slice(), teams[1].slice()]; // 個人戦は選び直し不要
+    return null;
+  }
+  function startLeg() {
+    st.needSetup = st.needFirst = st.needOrder = false;
+    st.scores = [0, 0]; st.misses = [0, 0]; st.playerIdx = [0, 0];
+    if (st.leg === 1) st.legFirst = first;
+    else if (st.leg === 2) st.legFirst = 3 - first; // 2セット目は1セット目の後攻チームが先攻
+    else {
+      // 3セット目: 2セット目終了時点の総得点が高いチームが先攻を選ぶ（同点はドローショット）
+      st.leg3Chooser = st.totals[0] > st.totals[1] ? 1 : st.totals[1] > st.totals[0] ? 2 : 0;
+      if (match.leg3_first === 1 || match.leg3_first === 2) st.legFirst = match.leg3_first;
+      else { st.legFirst = null; st.needFirst = true; }
+    }
+    var o = orderFor(st.leg);
+    if (match.use_order && st.leg > 1 && !o) st.needOrder = true; // 2セット目以降は投擲順を選び直す
+    var prev = st.orders[st.leg - 2] || [teams[0].slice(), teams[1].slice()];
+    if (!o && st.leg === 2) prev = [prev[0].slice().reverse(), prev[1].slice().reverse()]; // 2セット目のチーム内の投擲順は、1セット目の逆順を初期値にする
+    st.orders[st.leg - 1] = o || prev;
+    st.needSetup = st.needFirst || st.needOrder;
+    st.turn = st.legFirst;
+  }
+  function nextPlayer(team) {
+    if (!match.use_order) return '';
+    var list = st.orders[st.leg - 1][team - 1];
+    return list.length ? list[st.playerIdx[team - 1] % list.length] : '';
+  }
+  function endLeg(winTeam) {
+    st.legsWon[winTeam - 1]++;
+    st.legScores.push([st.scores[0], st.scores[1]]);
+    st.totals[0] += st.scores[0]; st.totals[1] += st.scores[1];
+    if (st.legsWon[winTeam - 1] >= 2) { st.finished = true; st.winner = winTeam; return; }
+    st.leg++;
+    startLeg();
+  }
+  startLeg();
+  for (var i = 0; i < throws.length; i++) {
+    var t = throws[i] || {};
+    if (st.finished) { st.error = '試合はすでに終わっています（' + (i + 1) + '投目）'; break; }
+    if (st.needSetup) { st.error = st.leg + 'セット目の' + (st.needFirst ? '先攻' : '投擲順') + 'が決まっていません'; break; }
+    var team = st.turn, k = team - 1;
+    var pins = (t.pins || []).map(Number).filter(function (p) { return p >= 1 && p <= 12 && p % 1 === 0; });
+    var given = Number(t.points);
+    var hasPoints = given >= 1 && given <= 12 && given % 1 === 0;
+    if (t.kind === 'normal' && t.points !== undefined && t.points !== null && !hasPoints) { st.error = '得点は1〜12で入力してください（' + (i + 1) + '投目）'; break; }
+    var kind = t.kind === 'foul' ? 'foul' : (t.kind === 'miss' || (!hasPoints && pins.length === 0) ? 'miss' : 'normal');
+    if (kind !== 'normal' || hasPoints) pins = [];
+    var seen = {};
+    for (var j = 0; j < pins.length; j++) { if (seen[pins[j]]) { st.error = '同じピンが2回あります'; break; } seen[pins[j]] = 1; }
+    if (st.error) break;
+    var points = kind !== 'normal' ? 0 : hasPoints ? given : (pins.length === 1 ? pins[0] : pins.length);
+    var rec = { leg: st.leg, team: team, player: nextPlayer(team), kind: kind, pins: pins, points: points, event: '' };
+    if (kind === 'normal') {
+      st.misses[k] = 0;
+      var sc = st.scores[k] + points;
+      if (sc > 50) { sc = 25; rec.event = 'bust'; } // 50を超えたらバースト（25点に戻る）
+      st.scores[k] = sc;
+      if (sc === 50) rec.event = 'win';
+    } else {
+      st.misses[k]++;
+      if (st.misses[k] >= 3) { rec.event = 'out'; st.scores[k] = 0; } // 3回連続ミスで失格。失格したチームは0点
+    }
+    rec.score_after = st.scores[k]; rec.miss_streak = st.misses[k];
+    st.log.push(rec);
+    st.playerIdx[k]++;
+    if (rec.event === 'win') endLeg(team);
+    else if (rec.event === 'out') { st.scores[2 - team] = 50; endLeg(3 - team); } // 相手が3ミスなら自分たちは50点、相手は0点
+    else st.turn = 3 - team;
+  }
+  st.nextTeam = st.finished || st.needSetup || st.error ? null : st.turn;
+  st.nextPlayer = st.nextTeam ? nextPlayer(st.nextTeam) : '';
+  return st;
+}
+
+/** 倒れたピンから得点を出す（1本ならその数字、2本以上なら本数） */
+function molkkyPoints(pins) { return !pins || !pins.length ? 0 : pins.length === 1 ? Number(pins[0]) : pins.length; }
+/* ENGINE END */
+
+function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function P(id) { if (S) for (var i = 0; i < S.players.length; i++) if (S.players[i].id === id) return S.players[i]; return { id: id, name: id }; }
+function nm(id) { return esc(P(id).name); }
+function names(ids) { return (ids || []).map(nm).join('・'); }
+function TN(m, t) { return nm(t === 1 ? m.team1[0] : m.team2[0]); } // 本戦はすべて1対1なので、チーム名の代わりに選手名
+function jstParts(t) { var d = new Date(Number(t) + 9 * 3600000); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), w: d.getUTCDay(), h: d.getUTCHours(), mi: d.getUTCMinutes() }; }
+function fmt(t) { if (!t || isNaN(t)) return ''; var p = jstParts(t); return p.m + '/' + p.d + '(' + '日月火水木金土'.charAt(p.w) + ') ' + p.h + ':' + String(p.mi).padStart(2, '0'); }
+function dayKey(t) { if (!t || isNaN(t)) return ''; var p = jstParts(t); return p.y + '-' + p.m + '-' + p.d; }
+function dayLabel(t) { if (!t || isNaN(t)) return '日時なし'; var p = jstParts(t); return p.m + '/' + p.d + '（' + '日月火水木金土'.charAt(p.w) + '）'; }
+function hms(t) { var d = new Date(t), z = function (x) { return (x < 10 ? '0' : '') + x; }; return d.getHours() + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds()); }
+function deviceId() {
+  var d = store('kamo_device');
+  if (!d) { d = Math.random().toString(36).slice(2, 8); store('kamo_device', d); }
+  return d || 'nostore';
+}
+function toast(msg, err) {
+  var t = document.getElementById('toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.style.display = 'block';
+  clearTimeout(toast._t); toast._t = setTimeout(function () { t.style.display = 'none'; }, err ? 5000 : 2500);
+}
+function isBusy(msg) { return /^BUSY:/.test(msg || ''); }
+function busyText(msg) { return String(msg || '').replace(/^BUSY:/, ''); }
+function act(action, payload, okMsg, tries) {
+  payload = payload || {}; tries = tries || 0;
+  if (action !== 'honsenAdmin') payload.device = deviceId();
+  return call(action, payload).then(function (data) { S = data; render(); if (okMsg) toast(okMsg); return data; })
+    .catch(function (e) {
+      var msg = e.message || String(e);
+      if (isBusy(msg) && tries < 5) {
+        toast(busyText(msg));
+        return new Promise(function (ok) { setTimeout(ok, 3000); }).then(function () { return act(action, payload, okMsg, tries + 1); });
+      }
+      toast(busyText(msg), true); return null;
+    });
+}
+function load() {
+  return call('honsen').then(function (d) { S = d; render(); })
+    .catch(function (e) { document.getElementById('main').innerHTML = '<div class="card">読み込みに失敗しました: ' + esc(e.message || e) + '</div>'; });
+}
+
+/* ---- 共通 ---- */
+function card(id) { return S.cards.filter(function (c) { return c.card_id === id; })[0]; }
+function findM(mid) { return S.matches.filter(function (x) { return x.id === mid; })[0]; }
+function seedNo(id) { for (var i = 0; i < S.seeds.length; i++) if (S.seeds[i].id === id) return i + 1; return 99; }
+function seedInfo(id) { return S.seeds.filter(function (s) { return s.id === id; })[0] || {}; }
+function seedLabel(id) { var s = seedInfo(id); return s.fixed ? '鴨王' : s.qual_rank ? '予選' + s.qual_rank + '位' : ''; }
+function stageLabel(c) { return !c ? '' : c.stage === 'title' ? 'タイトル戦 第' + c.game_no + '試合' : '順位戦'; }
+// 期間の判定はサーバーの時計に合わせる（端末の時計のずれで「始める」が押せない・押せてしまうのを防ぐ）
+var skew = 0, skewOf = null;
+function nowT() { return Date.now() + skew; }
+function phase() {
+  var s = S.settings, now = nowT();
+  if (S.title) return now < s.title_start_at ? 'title_before' : S.title.champion ? 'title_end' : 'title';
+  if (now < s.league_start_at) return 'league_before';
+  return now < s.league_end_at ? 'league' : 'league_end';
+}
+function leagueOpenNow() { var s = S.settings, now = nowT(); return now >= s.league_start_at && now < s.league_end_at; }
+function titleOpenNow() { var s = S.settings, now = nowT(); return now >= s.title_start_at && (!s.title_end_at || now < s.title_end_at); }
+function avgText(v) { return (Math.round(v * 100) / 100).toFixed(2); }
+function sgnText(v) { return v > 0 ? '+' + v : String(v); }
+
+function render() {
+  if (S.now !== skewOf) { skewOf = S.now; skew = S.now - Date.now(); }
+  var s = S.settings, ph = phase();
+  var left = function (t) { var h = Math.floor((t - nowT()) / 3600000); return '残り ' + Math.floor(h / 24) + '日' + (h % 24) + '時間'; };
+  document.getElementById('period').textContent =
+    ph === 'league_before' ? '順位戦 ' + fmt(s.league_start_at) + ' 開始' :
+    ph === 'league' ? '順位戦 〜' + fmt(s.league_end_at) + '（' + left(s.league_end_at) + '）' :
+    ph === 'league_end' ? '順位戦の試合開始は締切済み' :
+    ph === 'title_before' ? 'タイトル戦 ' + fmt(s.title_start_at) + ' 開始' :
+    ph === 'title' ? 'タイトル戦（' + S.title.wins[0] + '-' + S.title.wins[1] + '）' : 'タイトル戦 終了';
+  document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
+  document.getElementById('adminBtn').classList.toggle('on', tab === 'admin');
+  var html = scoreView ? viewScoreScreen() : scoringId ? viewScoring() : watchId ? viewWatch() : ({ rank: viewRank, play: viewPlay, title: viewTitle, log: viewLog, admin: viewAdmin })[tab]();
+  var osw = document.querySelector('.sctwrap.live'), keepY = watchId && osw && osw.scrollTop + osw.clientHeight < osw.scrollHeight - 4 ? osw.scrollTop : null;
+  document.getElementById('main').innerHTML = html;
+  var sw = document.querySelector('.sctwrap.live'); if (sw) sw.scrollTop = keepY !== null ? keepY : sw.scrollHeight;
+  document.body.classList.toggle('scoring', !!scoringId);
+  showSendNotice();
+}
+function sendingWhat() {
+  if (Object.keys(LC).some(function (k) { return LC[k] && LC[k].confirmEnd && !LC[k].conflict; })) return '試合結果を送信しています。';
+  if (startSending > 0) return '試合の開始を送信しています。';
+  return '';
+}
+function showSendNotice() {
+  var el = document.getElementById('sendNotice'), w = sendingWhat();
+  el.hidden = !w;
+  if (w) el.innerHTML = '<b>' + w + '</b><br>送信が終わるまで、アプリを閉じないでください。';
+}
+window.addEventListener('beforeunload', function (e) { if (sendingWhat()) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ---- 順位 ---- */
+function viewRank() {
+  var adv = S.settings.league_advance, done = S.league_done;
+  var h = '<div class="card"><h2>順位戦の順位' + (done ? '' : ' <span class="badge warn">暫定</span>') + '</h2>';
+  if (!S.cards.some(function (c) { return c.stage === 'league'; })) h += '<p class="muted">対戦表はまだできていません（運営が作ります）。下は出場者と予選順位です。</p>';
+  h += '<table class="lgtable"><thead><tr><th class="num">順位</th><th>名前</th><th class="num">勝-敗</th><th class="num">得失<br>セット</th><th class="num">平均<br>得点</th><th class="num">予選</th><th class="num">残り</th></tr></thead><tbody>';
+  S.standings.forEach(function (r, i) {
+    h += '<tr class="' + (i < adv ? 'adv' : '') + (i === adv - 1 ? ' cut' : '') + '"><td class="num">' + r.rank + '</td><td class="nm">' + nm(r.id) + (i < adv ? ' <span class="badge ok">' + (done ? 'タイトル戦' : '圏内') + '</span>' : '') + '</td>' +
+      '<td class="num">' + r.wins + '-' + r.losses + '</td><td class="num">' + sgnText(r.set_diff) + '</td><td class="num">' + avgText(r.avg) + '</td><td class="num"><span class="seedtag">' + esc(seedLabel(r.id)) + '</span></td><td class="num">' + r.remaining + '</td></tr>';
+  });
+  h += '</tbody></table>';
+  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">順位は 勝利数 → 得失セット差 → 1セット当たりの平均得点 → 予選順位 の順に比べて決めます。上位' + adv + '名がタイトル戦に進みます。<br>平均得点はセットが終わった時点の得点の平均です（3連続ミスで落とした側は0点、取った側は50点。不戦勝は50-0のセットを2つとして数えます）。没収試合はどちらも勝ちになりません。</p></div>';
+  h += hoshiTable();
+  h += seedCard();
+  if (API_URL) h += '<p style="text-align:center"><a href="' + (VIEW_ONLY ? '../../watch/' : '../') + '">‹ 予選（レート戦）の記録を見る</a></p>';
+  return h;
+}
+function hoshiTable() {
+  var lc = S.cards.filter(function (c) { return c.stage === 'league'; });
+  if (!lc.length) return '';
+  var ids = S.seeds.map(function (s) { return s.id; }), at = {};
+  lc.forEach(function (c) { at[c.p1 + '|' + c.p2] = c; at[c.p2 + '|' + c.p1] = c; });
+  var h = '<div class="card"><h2>星取表</h2><div class="hoshi"><table><thead><tr><th class="rowh"></th>' + ids.map(function (id) { return '<th class="colh">' + nm(id) + '</th>'; }).join('') + '</tr></thead><tbody>';
+  ids.forEach(function (a) {
+    h += '<tr><th class="rowh">' + nm(a) + '</th>' + ids.map(function (b) {
+      if (a === b) return '<td class="self"></td>';
+      var c = at[a + '|' + b];
+      if (!c) return '<td></td>';
+      var me1 = c.p1 === a;
+      if (c.status === 'open') return '<td></td>';
+      if (c.status === 'playing') return '<td class="p tap" data-watch="' + esc(c.match_id) + '">試合中</td>';
+      if (c.status === 'forfeit') return '<td class="f">没</td>';
+      var win = c.winner === a, sc = c.legs ? (me1 ? c.legs[0] + '-' + c.legs[1] : c.legs[1] + '-' + c.legs[0]) : '';
+      if (c.status === 'walkover') return '<td class="' + (win ? 'w' : 'l') + '">' + (win ? '○' : '×') + '<small>不戦</small></td>';
+      return '<td class="' + (win ? 'w' : 'l') + ' tap" data-sct="' + esc(c.match_id) + '">' + (win ? '○' : '×') + '<small>' + sc + '</small></td>';
+    }).join('') + '</tr>';
+  });
+  return h + '</tbody></table></div><p class="muted" style="font-size:12px;margin:6px 0 0">左の人から見た結果です。○×をタップするとスコア表が見られます。「没」は没収試合、「不戦」は不戦勝・不戦敗です。</p></div>';
+}
+function seedCard() {
+  var h = '<div class="card"><h2>予選順位' + (S.seeds_confirmed ? '' : ' <span class="badge warn">運営の確定前</span>') + '</h2><p class="muted" style="margin-top:0;font-size:12px">順位戦で1セット目の先攻・後攻を選べるのは予選順位が上の人です。鴨王は参考合計を予選の合計の並びに入れた位置です（同じ値なら鴨王が上）。</p><table><tbody>';
+  S.seeds.forEach(function (s, i) {
+    h += '<tr><td class="num" style="width:2em">' + (i + 1) + '</td><td>' + nm(s.id) + '</td><td class="muted">' + (s.fixed ? '鴨王（参考合計 ' + (s.total === null || s.total === undefined ? '-' : s.total) + '）' : s.qual_rank ? '予選' + s.qual_rank + '位（' + s.total + '）' : '') + '</td></tr>';
+  });
+  return h + '</tbody></table></div>';
+}
+
+/* ---- 試合 ---- */
+function liveLine(m) {
+  var st = molkkyReplay(engineOf(m), m.throws || []);
+  return '<div class="live">' + st.leg + 'セット目　<b style="color:var(--t1)">' + st.scores[0] + '</b> - <b style="color:var(--t2)">' + st.scores[1] + '</b>　（' + st.legsWon[0] + '-' + st.legsWon[1] + '）' +
+    (st.nextTeam ? '　次: ' + TN(m, st.nextTeam) : st.needSetup ? '　' + st.leg + 'セット目の準備中' : '') + '</div>';
+}
+function matchCard(m) {
+  var mineDev = !VIEW_ONLY && m.scorer === '端末' + deviceId(), c = card(m.card_id);
+  var h = '<div class="match tap" data-watch="' + esc(m.id) + '" role="button" tabindex="0"><div class="vs"><div class="side t1">' + names(m.team1) + '</div><div class="muted">vs</div><div class="side t2">' + names(m.team2) + '</div></div>';
+  h += '<div class="meta">' + stageLabel(c) + '　開始 ' + fmt(m.started_at) + (mineDev ? '　<b>この端末で記録中</b>' : '') + '</div>';
+  h += liveLine(m);
+  h += '<div class="tapfoot">' + (mineDev ? '<button class="btn small" data-score="' + esc(m.id) + '">スコア入力に戻る</button>' : '<span></span>') + '<span class="tapgo">観戦する ›</span></div>';
+  return h + '</div>';
+}
+function viewPlay() {
+  if (startCard) return viewStart();
+  var playing = S.matches.filter(function (m) { return m.status === 'playing'; });
+  var h = '';
+  if (playing.length) {
+    h += '<div class="card"><h2>試合中（' + playing.length + '）</h2>';
+    playing.forEach(function (m) { h += matchCard(m); });
+    h += '</div>';
+  }
+  var lc = S.cards.filter(function (c) { return c.stage === 'league'; });
+  if (S.title) {
+    h += '<div class="card"><h2>タイトル戦</h2><p class="muted" style="margin:0">順位戦は終わりました。タイトル戦は「タイトル戦」タブから始めます。</p></div>';
+  }
+  if (!lc.length) return h + '<div class="card"><h2>順位戦の対戦</h2><p class="muted" style="margin:0">対戦表はまだできていません（運営が作ります）。</p></div>';
+  var open = lc.filter(function (c) { return c.status === 'open'; });
+  var ids = S.seeds.map(function (s) { return s.id; });
+  if (meId && ids.indexOf(meId) < 0) meId = '';
+  h += '<div class="card"><h2>順位戦の残りの対戦（' + open.length + '）</h2>';
+  h += '<div class="row" style="margin-bottom:6px"><label class="muted" for="meSel">選手で絞り込む</label> <select id="meSel"><option value="">全員</option>' + ids.map(function (id) { return '<option value="' + esc(id) + '"' + (id === meId ? ' selected' : '') + '>' + nm(id) + '</option>'; }).join('') + '</select></div>';
+  if (!leagueOpenNow() && !VIEW_ONLY) h += '<div class="warnbox">' + (nowT() < S.settings.league_start_at ? '順位戦は ' + fmt(S.settings.league_start_at) + ' に始まります。' : '順位戦の試合開始は締め切りました（' + fmt(S.settings.league_end_at) + '）。残った対戦は運営が没収試合などにします。') + '</div>';
+  var list = open.filter(function (c) { return !meId || c.p1 === meId || c.p2 === meId; });
+  if (!list.length) h += '<p class="muted" style="margin:0">残りの対戦はありません。</p>';
+  list.forEach(function (c) {
+    h += '<div class="cardrow' + (meId ? ' mine' : '') + '"><div class="who">' + nm(c.p1) + '<small>' + esc(seedLabel(c.p1)) + '</small> vs ' + nm(c.p2) + '<small>' + esc(seedLabel(c.p2)) + '</small></div>' +
+      (VIEW_ONLY ? '' : '<button class="btn small" data-start="' + esc(c.card_id) + '"' + (leagueOpenNow() ? '' : ' disabled') + '>始める</button>') + '</div>';
+  });
+  var fin = lc.filter(function (c) { return c.status !== 'open' && c.status !== 'playing'; }).length;
+  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">全' + lc.length + '試合のうち ' + fin + '試合が終わっています。</p></div>';
+  return h;
+}
+// 試合を始める画面: 1セット目の先攻を選ぶ
+function viewStart() {
+  var c = card(startCard);
+  if (!c || c.status !== 'open') { startCard = null; return tab === 'title' ? viewTitle() : viewPlay(); }
+  var auto = c.stage === 'title' ? c.auto_first : null;
+  var h = '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>' + stageLabel(c) + '</b><button class="btn small ghost" id="startBack">‹ 戻る</button></div>';
+  h += '<div class="match" style="border:0;padding:0"><div class="vs"><div class="side t1">' + nm(c.p1) + '</div><div class="muted">vs</div><div class="side t2">' + nm(c.p2) + '</div></div></div>';
+  if (auto) {
+    h += '<div class="chooser">1セット目の先攻は <b>' + nm(auto === 1 ? c.p1 : c.p2) + '</b> さんです<br><small>' + (c.game_no >= 5 ? '5試合目は順位戦1位の側が先攻' : '前の試合の後攻が先攻（交互）') + '</small></div>';
+  } else {
+    var chooser = c.stage === 'title' ? null : seedNo(c.p1) <= seedNo(c.p2) ? c.p1 : c.p2;
+    h += '<div class="chooser">' + (chooser ? '予選順位が上の <b>' + nm(chooser) + '</b> さんが、先攻・後攻を選びます' : '1試合目の先攻はドローショットで決めます') + '</div>';
+    h += '<div><b>1セット目に先攻する人</b></div><div class="firstpick">' + [1, 2].map(function (t) {
+      return '<button data-sfirst="' + t + '" class="' + (startFirst === t ? 'on' : '') + '">' + nm(t === 1 ? c.p1 : c.p2) + ' が先攻</button>';
+    }).join('') + '</div>';
+  }
+  h += '<p class="muted" style="font-size:12px">2セット目は1セット目の後攻が先攻、3セット目（1-1のとき）は2セット目までの総得点が高い人が選びます（予選と同じ）。</p>';
+  h += '<div class="keys"><button class="btn wide" id="startBtn"' + (auto || startFirst ? '' : ' disabled') + '>試合を始める</button></div></div>';
+  return h;
+}
+
+/* ---- タイトル戦 ---- */
+function viewTitle() {
+  if (startCard) return viewStart();
+  var T = S.title;
+  if (!T) {
+    var adv = S.settings.league_advance, top = S.standings.slice(0, adv);
+    return '<div class="card"><h2>タイトル戦</h2><p>順位戦の上位' + adv + '名が、2先の試合を' + (S.settings.title_wins * 2 - 1) + '番勝負で戦い、先に' + S.settings.title_wins + '勝した人が優勝です。</p>' +
+      '<p class="muted">順位戦が終わり、運営が確定すると始められます（' + fmt(S.settings.title_start_at) + ' から）。</p>' +
+      (top.length ? '<p>いまの順位戦の上位: ' + top.map(function (r) { return nm(r.id); }).join('・') + (S.league_done ? '' : '（暫定）') + '</p>' : '') + '</div>';
+  }
+  var h = '<div class="card"><h2>タイトル戦</h2>';
+  if (T.champion) h += '<div class="champ">優勝 ' + nm(T.champion) + '</div>';
+  h += '<div class="tscore"><div class="nm" style="color:var(--t1)">' + nm(T.p1) + '<small>順位戦1位</small></div><div class="wins">' + T.wins[0] + ' - ' + T.wins[1] + '</div><div class="nm" style="color:var(--t2)">' + nm(T.p2) + '<small>順位戦2位</small></div></div>';
+  if (!T.champion && !titleOpenNow()) h += '<div class="warnbox">' + (nowT() < S.settings.title_start_at ? 'タイトル戦は ' + fmt(S.settings.title_start_at) + ' から始められます。' : 'タイトル戦の締切を過ぎています。') + '</div>';
+  S.cards.filter(function (c) { return c.stage === 'title'; }).forEach(function (c) {
+    var m = c.match_id ? findM(c.match_id) : null;
+    var firstT = c.first_team || c.auto_first;
+    var cls = c.status === 'none' ? ' none' : c.status === 'done' ? ' tap' : c.status === 'playing' ? ' tap' : '';
+    var attr = c.status === 'done' ? ' data-sct="' + esc(c.match_id) + '"' : c.status === 'playing' ? ' data-watch="' + esc(c.match_id) + '"' : '';
+    h += '<div class="game' + cls + '"' + attr + '><div class="gh"><b>第' + c.game_no + '試合</b><span class="muted">' +
+      (c.status === 'done' ? (m ? fmt(m.ended_at || m.started_at) : '') : c.status === 'playing' ? '試合中' : c.status === 'none' ? '行わない' : c.status === 'forfeit' ? '没収' : c.status === 'walkover' ? '不戦勝' : '') + '</span></div>';
+    if (c.status === 'done' || c.status === 'walkover') {
+      h += '<div>' + nm(c.winner) + ' の勝ち（' + Math.max(c.legs[0], c.legs[1]) + '-' + Math.min(c.legs[0], c.legs[1]) + '）' + (c.leg_scores ? '<span class="muted">　' + c.leg_scores.map(function (x) { return x[0] + '-' + x[1]; }).join(' / ') + '</span>' : '') + '</div>';
+    } else if (c.status === 'playing' && m) {
+      h += liveLine(m);
+    }
+    h += '<div class="muted" style="font-size:12px">1セット目の先攻: ' + (firstT ? nm(firstT === 1 ? c.p1 : c.p2) : c.game_no === 1 ? 'ドローショットで決める' : '前の試合のあとに決まります') + '</div>';
+    if (!VIEW_ONLY && T.next_card === c.card_id && c.status === 'open') h += '<div style="margin-top:8px"><button class="btn small" data-start="' + esc(c.card_id) + '"' + (titleOpenNow() ? '' : ' disabled') + '>第' + c.game_no + '試合を始める</button></div>';
+    h += '</div>';
+  });
+  return h + '<p class="muted" style="font-size:12px;margin:6px 0 0">1試合目はドローショットで先攻を決め、4試合目までは交互に先攻します。5試合目は順位戦1位の側が先攻です。</p></div>';
+}
+
+/* ---- 履歴 ---- */
+function viewLog() {
+  var done = S.matches.filter(function (m) { return m.status === 'done'; });
+  var h = '<div class="card"><h2>対戦履歴（' + done.length + '）</h2>';
+  if (!done.length) return h + '<p class="muted" style="margin:0">まだ試合がありません。</p></div>';
+  var lastDay = '';
+  done.forEach(function (m) {
+    var k = dayKey(m.ended_at || m.started_at);
+    if (k !== lastDay) { h += '<div class="logday"><b>' + dayLabel(m.ended_at || m.started_at) + '</b></div>'; lastDay = k; }
+    var c = card(m.card_id), w = m.winner;
+    h += '<div class="match tap" data-sct="' + esc(m.id) + '"><div class="vs"><div class="side t1">' + (w === 1 ? '<b>' : '') + names(m.team1) + (w === 1 ? '</b>' : '') + '</div><div><b>' + m.legs1 + ' - ' + m.legs2 + '</b></div><div class="side t2">' + (w === 2 ? '<b>' : '') + names(m.team2) + (w === 2 ? '</b>' : '') + '</div></div>' +
+      '<div class="meta">' + stageLabel(c) + '　' + fmt(m.started_at) + (m.leg_scores ? '　' + m.leg_scores.map(function (x) { return x[0] + '-' + x[1]; }).join(' / ') : '') + '</div></div>';
+  });
+  return h + '</div>';
+}
+// スコア表（履歴・星取表・タイトル戦から開く）
+function openScore(mid) {
+  scoreView = mid;
+  var have = histTbl[mid] && (histTbl[mid].data || histTbl[mid].loading);
+  if (!have) histTbl[mid] = { loading: true };
+  render(); window.scrollTo(0, 0);
+  if (have) return;
+  call('honsenThrows', { match_id: mid }).then(function (d) { histTbl[mid] = { data: d.match }; if (scoreView === mid) render(); })
+    .catch(function (e) { histTbl[mid] = { error: e.message || String(e) }; if (scoreView === mid) render(); });
+}
+function viewScoreScreen() {
+  var mid = scoreView, m = findM(mid), x = histTbl[mid] || {};
+  var h = '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><button class="btn small ghost" data-scback="1">‹ 戻る</button><span class="muted">' + (m ? stageLabel(card(m.card_id)) : '') + '</span></div>';
+  if (!m) return h + '<p>試合が見つかりません。</p></div>';
+  h += '<div class="match" style="border:0;padding:0;margin:0"><div class="vs"><div class="side t1">' + names(m.team1) + '</div><div><b>' + m.legs1 + ' - ' + m.legs2 + '</b></div><div class="side t2">' + names(m.team2) + '</div></div><div class="meta">' + fmt(m.started_at) + '</div></div>';
+  if (x.loading || !x.data) return h + '<p class="muted">読み込み中…</p></div>';
+  if (x.error) return h + '<div class="warnbox">' + esc(x.error) + '</div></div>';
+  var st = molkkyReplay(engineOf(x.data), x.data.throws || []);
+  return h + scoreTablesAll(st, x.data) + '</div>';
+}
+
+/* ---- 観戦 ---- */
+function engineOf(m, loc) {
+  return { team1: m.team1, team2: m.team2, first_team: m.first_team, use_order: true,
+           leg3_first: loc ? loc.leg3_first : m.leg3_first, leg_orders: loc ? loc.leg_orders : (m.leg_orders || []) };
+}
+function curWatch() { return watchData && watchData.id === watchId ? watchData : findM(watchId); }
+function openWatch(mid) { watchId = mid; watchData = null; watchAt = 0; watchErr = false; takeArm = null; cancelArm = null; scoreSel = null; render(); window.scrollTo(0, 0); pollWatch(); }
+function closeWatch() { watchId = null; watchData = null; takeArm = null; clearTimeout(watchTimer); }
+function pollWatch() {
+  clearTimeout(watchTimer);
+  var id = watchId;
+  if (!id) return;
+  var next = function () { if (watchId === id) watchTimer = setTimeout(pollWatch, WATCH_MS); };
+  if (document.visibilityState !== 'visible' || syncing) { next(); return; }
+  call('honsenWatch', { match_id: id }).then(function (d) {
+    if (watchId !== id) return;
+    watchData = d.match; watchAt = nowT(); watchErr = false;
+    if (d.match.status !== 'playing') call('honsen').then(function (st) { S = st; watchRender(); }).catch(function () {});
+    else next();
+    watchRender();
+  }).catch(function () { if (watchId !== id) return; watchErr = true; watchRender(); next(); });
+}
+function watchRender() { if (watchId && !scoringId && !scoreView) render(); }
+function stars(n) { var s = ''; for (var i = 0; i < n; i++) s += '☆'; return s; }
+function scoreBoard(st, m) {
+  return '<div class="board">' + [1, 2].map(function (t) {
+    var k = t - 1, ms = st.misses[k];
+    return '<div class="tb t' + t + (st.nextTeam === t ? ' turn' : '') + '"><div class="legs">' + TN(m, t) + '</div><div class="stars" aria-label="取ったセット ' + st.legsWon[k] + '">' + stars(st.legsWon[k]) + '</div><div class="big">' + st.scores[k] + '</div>' +
+      '<div class="dots" aria-label="連続ミス' + ms + '回">' + [0, 1, 2].map(function (i) { return i < ms ? '<span class="x">✕</span>' : '<span>・</span>'; }).join('') + '</div></div>';
+  }).join('') + '</div>';
+}
+function liveTables(st, m, mid, len) {
+  var selLeg = scoreSel && scoreSel.mid === mid && scoreSel.len === len ? scoreSel.leg : st.leg, h = '';
+  if (st.leg > 1) h += '<div class="sctabs">' + Array.apply(null, Array(st.leg)).map(function (_, i) {
+    var ls = st.legScores[i];
+    return '<button data-scleg="' + (i + 1) + '" class="' + (selLeg === i + 1 ? 'on' : '') + '">' + (i + 1) + 'セット目' + (ls ? ' ' + ls[0] + '-' + ls[1] : '') + '</button>';
+  }).join('') + '</div>';
+  return h + '<div class="sctwrap live">' + scoreTable(st, m, selLeg, true) + '</div>' + scoreLegend();
+}
+function viewWatch() {
+  var m = curWatch();
+  var h = '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><button class="btn small ghost" id="watchBack">‹ 戻る</button>';
+  if (!m) return h + '</div><p>試合が見つかりません。</p></div>';
+  var live = m.status === 'playing';
+  h += '<span class="muted">' + (!live ? '' : watchErr ? '通信待ち（自動で再試行）' : watchAt ? '観戦中・' + hms(watchAt) + ' 更新' : '読み込み中…') + '</span></div>';
+  h += '<div class="match" style="border:0;padding:0;margin:0"><div class="vs"><div class="side t1">' + names(m.team1) + '</div><div class="muted">vs</div><div class="side t2">' + names(m.team2) + '</div></div><div class="meta">' + stageLabel(card(m.card_id)) + '　開始 ' + fmt(m.started_at) + '</div></div>';
+  if (m.status === 'void') return h + '<div class="warnbox" style="margin-top:10px">この試合は取り消されました。</div></div>';
+  var st = molkkyReplay(engineOf(m), m.throws || []);
+  var setupNow = st.needSetup && !st.error && !st.finished;
+  if (!setupNow) h += scoreBoard(st, m);
+  if (st.legScores.length) h += '<div class="muted" style="margin-top:6px">' + st.legScores.map(function (x, i) { return (i + 1) + 'セット目 ' + x[0] + '-' + x[1]; }).join('　') + '</div>';
+  h += '<div class="nextbar">' + (m.status === 'done' ? '試合終了　' + TN(m, m.winner) + 'の勝ち（' + m.legs1 + '-' + m.legs2 + '）'
+    : st.finished ? TN(m, st.winner) + 'が上がりました<br><span class="muted">記録している端末で確定すると試合終了です</span>'
+    : setupNow ? st.leg + 'セット目の準備中（先攻を決めています）'
+    : st.nextTeam ? '次: <b style="color:var(--t' + st.nextTeam + ')">' + TN(m, st.nextTeam) + '</b>　あと ' + (50 - st.scores[st.nextTeam - 1]) + '点' : '') + '</div>';
+  if (!st.log.length) h += '<p class="muted">まだ投げていません。投げると自動で表示されます。</p>';
+  else if (st.finished) h += scoreTablesAll(st, m);
+  else h += liveTables(st, m, m.id, (m.throws || []).length);
+  if (live) h += '<p class="muted" style="margin:6px 0 0;font-size:12px">約' + (WATCH_MS / 1000) + '秒ごとに自動で更新します。</p>';
+  if (live && !VIEW_ONLY) h += watchOps(m);
+  return h + '</div>';
+}
+function cancelBtn(m) {
+  var h = '<button class="btn small danger" data-cancel="' + esc(m.id) + '">この試合を取り消す</button>';
+  if (cancelArm === m.id) h += '<div class="cancelov" role="dialog" aria-modal="true"><div class="cancelbox"><h3>この試合を取り消しますか？</h3>' +
+    '<div class="warn">⚠ 取り消すと元に戻せません</div><p class="muted">' + names(m.team1) + ' vs ' + names(m.team2) + '<br>記録した点数は残りません。対戦は「未消化」に戻ります。</p>' +
+    '<button class="btn go" data-cancel="' + esc(m.id) + '">もう一度押すと取り消し</button><button class="btn ghost" data-cancelno="1">やめる（試合を続ける）</button></div></div>';
+  return h;
+}
+function watchOps(m) {
+  var mineDev = m.scorer === '端末' + deviceId();
+  var h = '<div class="match ops"><h3>この試合の操作</h3><p class="muted">記録する人だけが使います。観戦するだけなら押す必要はありません。</p><div class="row">';
+  if (mineDev || !m.scorer) h += '<button class="btn small" data-score="' + esc(m.id) + '">スコア入力を開く</button>';
+  else if (takeArm === m.id) h += '</div><div class="warnbox"><b>この端末で記録を引き継ぎますか？</b><br>引き継ぐと、いま記録している端末からは送れなくなります。' +
+    '<div class="row" style="margin-top:8px"><button class="btn small" data-take="' + esc(m.id) + '">もう一度押すと引き継ぐ</button><button class="btn small ghost" data-takeno="1">やめる</button></div></div><div class="row">';
+  else h += '<button class="btn small" data-take="' + esc(m.id) + '">この端末で記録を引き継ぐ</button>';
+  h += cancelBtn(m) + '</div>';
+  if (!mineDev && m.scorer && takeArm !== m.id) h += '<div class="muted" style="margin-top:4px">ほかの端末で記録中です。</div>';
+  return h + '</div>';
+}
+
+/* ---- 1投ごとのスコア入力（予選アプリと同じ動き） ---- */
+function lcLoad(mid) {
+  if (LC[mid]) return LC[mid];
+  var raw = store('kamo_hsc_' + mid), o = null;
+  try { o = raw ? JSON.parse(raw) : null; } catch (e) { o = null; }
+  return o;
+}
+function lcSave(mid) { if (LC[mid]) store('kamo_hsc_' + mid, JSON.stringify(LC[mid])); }
+function lcDrop(mid) { delete LC[mid]; try { localStorage.removeItem('kamo_hsc_' + mid); } catch (e) {} }
+function openScoring(mid) {
+  if (VIEW_ONLY) return;
+  var m = findM(mid);
+  if (!m) return;
+  var loc = lcLoad(mid);
+  if (!(loc && loc.ver > loc.sentVer && loc.base_rev === m.rev)) {
+    loc = { throws: (m.throws || []).slice(), leg3_first: m.leg3_first, leg_orders: (m.leg_orders || []).slice(), base_rev: m.rev, ver: 0, sentVer: 0 };
+  }
+  loc.draft = null; loc.conflict = null; loc.selPt = null;
+  loc.takeover = !!(m.scorer && m.scorer !== '端末' + deviceId());
+  LC[mid] = loc; lcSave(mid);
+  closeWatch(); scoreView = null;
+  scoringId = mid; render(); window.scrollTo(0, 0);
+  if (loc.takeover) { loc.ver++; queueSync(true); }
+}
+function queueSync(now) { clearTimeout(syncTimer); syncTimer = setTimeout(doSync, now ? 0 : 700); }
+function doSync() {
+  var mid = scoringId || Object.keys(LC).filter(function (k) { return LC[k].ver > LC[k].sentVer; })[0];
+  if (!mid || !LC[mid]) return;
+  var loc = LC[mid], m0 = findM(mid);
+  if (syncing || loc.conflict || loc.ver <= loc.sentVer || !m0) return;
+  if (molkkyReplay(engineOf(m0, loc), loc.throws).finished && !loc.confirmEnd) return; // 試合が終わる投擲は「この結果で確定」を押すまで送らない
+  syncing = true;
+  if (loc.confirmEnd) render();
+  var ver = loc.ver;
+  call('honsenSync', { match_id: mid, throws: loc.throws, leg3_first: loc.leg3_first, leg_orders: loc.leg_orders, base_rev: loc.base_rev, takeover: !!loc.takeover, device: deviceId() })
+    .then(function (data) {
+      syncing = false;
+      if (!LC[mid]) return;
+      var m;
+      if (data && data.light) {
+        m = findM(mid);
+        if (m) { m.rev = data.match.rev; m.scorer = data.match.scorer; m.status = data.match.status; m.throws = JSON.parse(JSON.stringify(loc.throws)); m.leg_orders = JSON.parse(JSON.stringify(loc.leg_orders)); m.leg3_first = loc.leg3_first || null; }
+      } else { S = data; m = findM(mid); }
+      loc.sentVer = ver; loc.base_rev = m ? m.rev : loc.base_rev; loc.takeover = false;
+      if (m && m.status === 'done') { lcDrop(mid); if (scoringId === mid) scoringId = null; toast('試合終了。結果を記録しました'); }
+      else lcSave(mid);
+      render();
+      if (LC[mid] && LC[mid].ver > LC[mid].sentVer) queueSync();
+    })
+    .catch(function (e) {
+      syncing = false;
+      if (!LC[mid]) return;
+      var msg = e.message || String(e);
+      if (/^(SCORER|REV):/.test(msg)) { loc.conflict = msg.replace(/^(SCORER|REV):/, ''); lcSave(mid); render(); }
+      else if (isBusy(msg)) { render(); setTimeout(function () { queueSync(true); }, 3000); }
+      else if (/通信|fetch|network|Failed|timeout/i.test(msg)) { render(); setTimeout(function () { queueSync(); }, 5000); }
+      else { toast(msg, true); render(); }
+    });
+}
+function changed() { var loc = LC[scoringId]; loc.selPt = null; loc.ver++; lcSave(scoringId); render(); queueSync(); }
+function addThrow(kind, points) { LC[scoringId].throws.push(kind === 'normal' ? { kind: 'normal', points: points } : { kind: kind }); changed(); }
+function undoThrow() {
+  var loc = LC[scoringId], m = findM(scoringId);
+  var st = molkkyReplay(engineOf(m, loc), loc.throws);
+  var legHasThrows = st.log.some(function (r) { return r.leg === st.leg; });
+  if (st.leg === 3 && !st.finished && !st.needSetup && !legHasThrows && loc.leg3_first) loc.leg3_first = null; // 3セット目の先攻を決めた直後なら、それを取り消す
+  else loc.throws.pop();
+  loc.confirmEnd = false; loc.draft = null;
+  changed();
+}
+function setupView(m, loc, st) {
+  // 3セット目の開始前: 先攻を決める（1対1なので投擲順は選ばない）
+  var dr = loc.draft;
+  if (!dr || dr.leg !== st.leg) dr = loc.draft = { leg: st.leg, first: st.leg3Chooser || null };
+  var h = '<div class="nextbar"><b>3セット目の準備</b><br>1-1です。2セット目までの総得点 <b>' + st.totals[0] + '</b> - <b>' + st.totals[1] + '</b><br>' +
+    (st.leg3Chooser ? TN(m, st.leg3Chooser) + ' さんが先攻・後攻を選びます' : '総得点が同じなのでドローショットで決めてください') + '</div>';
+  h += '<div><b>3セット目に先攻する人</b></div><div class="firstpick">' + [1, 2].map(function (t) {
+    return '<button data-dfirst="' + t + '" class="' + (dr.first === t ? 'on' : '') + '">' + TN(m, t) + ' が先攻</button>';
+  }).join('') + '</div>';
+  h += '<div class="keys"><button class="btn wide" id="legStart"' + (dr.first ? '' : ' disabled') + '>3セット目を始める</button><button class="btn ghost wide" id="undoThrow">1投戻す（前のセットに戻る）</button></div>';
+  return h;
+}
+function viewScoring() {
+  var mid = scoringId, m = findM(mid), loc = LC[mid];
+  if (!m || !loc) { scoringId = null; return ({ rank: viewRank, play: viewPlay, title: viewTitle, log: viewLog, admin: viewAdmin })[tab](); }
+  var st = molkkyReplay(engineOf(m, loc), loc.throws);
+  var h = '<div class="card">';
+  h += '<div class="row" style="justify-content:space-between;margin-bottom:8px"><b>' + (st.finished ? '試合終了' : st.leg + 'セット目') + '</b><span class="muted">' +
+    (loc.conflict ? '未送信' : syncing ? '送信中…' : st.finished && !loc.confirmEnd ? '確定待ち' : loc.ver > loc.sentVer ? '未送信' : '保存済み') + '</span><button class="btn small ghost" id="closeScore">閉じる</button></div>';
+  if (loc.conflict) h += '<div class="warnbox">' + esc(loc.conflict) + '。<div class="row" style="margin-top:6px"><button class="btn small" id="forceMine">この端末の記録で続ける</button><button class="btn small ghost" id="reloadServer">サーバーの記録を読み込む</button></div></div>';
+  var setupScreen = st.needSetup && !st.error && !st.finished;
+  if (!setupScreen) h += scoreBoard(st, m);
+  if (st.legScores.length) h += '<div class="muted" style="margin-top:6px">' + st.legScores.map(function (x, i) { return (i + 1) + 'セット目 ' + x[0] + '-' + x[1]; }).join('　') + '</div>';
+  if (st.error) {
+    h += '<div class="warnbox">' + esc(st.error) + '</div><div class="keys"><button class="btn ghost wide" id="undoThrow">1投戻す</button></div>';
+  } else if (st.finished) {
+    h += '<div class="nextbar">' + TN(m, st.winner) + 'の勝ち（' + st.legsWon[0] + '-' + st.legsWon[1] + '）' + (loc.confirmEnd ? '' : '<br>間違いがなければ確定してください') + '</div>';
+    if (loc.confirmEnd && !loc.conflict && !syncing) h += '<div class="warnbox" style="font-size:16px;text-align:center">電波が戻るのを待っています。自動で再送するので、<b>アプリを閉じずに</b>お待ちください。</div>';
+    h += '<div class="keys">' + (loc.confirmEnd ? '' : '<button class="btn wide" id="confirmEnd">この結果で確定</button><button class="btn ghost wide" id="undoThrow">1投戻す</button>') + '</div>';
+  } else if (st.needSetup) {
+    h += setupView(m, loc, st);
+  } else {
+    var k2 = st.nextTeam - 1, need = 50 - st.scores[k2];
+    h += '<div class="nextbar">次: <b style="color:var(--t' + st.nextTeam + ')">' + TN(m, st.nextTeam) + '</b>　あと ' + need + '点' + (st.misses[k2] === 2 ? '　<b class="down">2ミス中</b>' : '') + '</div>';
+    h += '<div class="points">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (pt) { return '<button data-pt="' + pt + '" class="' + (loc.selPt === pt ? 'on' : '') + '">' + pt + '</button>'; }).join('') + '</div>';
+    h += '<div class="keys throwkeys"><button class="btn ghost" id="undoThrow"' + (loc.throws.length ? '' : ' disabled') + '>1投戻す</button>' +
+      '<button class="btn' + (loc.selPt ? '' : ' nopt') + '" id="okThrow">' + (loc.selPt ? '確定（' + loc.selPt + '点）' : '確定（ミス）') + '</button></div>';
+  }
+  if (st.log.length && st.finished) h += scoreTablesAll(st, m);
+  else if (st.log.length) h += liveTables(st, m, mid, loc.throws.length);
+  if (!loc.confirmEnd) h += '<div class="cancelrow">' + cancelBtn(m) + '<p class="muted">試合をなかったことにします（記録は残らず、対戦は未消化に戻ります）</p></div>';
+  return h + '</div>';
+}
+
+/* ---- スコア表（予選アプリと同じ形。列は選手名） ---- */
+function scoreTable(st, m, leg, live) {
+  var L = st.log.filter(function (r) { return r.leg === leg; });
+  var first = L.length ? L[0].team : (st.legFirst || 1);
+  var cols = [first, 3 - first], rows = [];
+  L.forEach(function (r) { if (r.team === first || !rows.length) rows.push({}); rows[rows.length - 1][r.team] = r; });
+  var nextT = live && !st.finished && st.leg === leg ? st.nextTeam : null;
+  var h = '<table class="sct"><colgroup><col class="tcol">' + cols.map(function () { return '<col><col class="totcol">'; }).join('') + '</colgroup><thead><tr><th class="tcol"></th>' + cols.map(function (t, ci) {
+    return '<th class="tname' + (ci ? ' tsep' : '') + '" style="color:var(--t' + t + ')">' + (nextT === t ? '▼ ' : '') + TN(m, t) + '</th><th class="totcol">計</th>';
+  }).join('') + '</tr></thead><tbody>';
+  if (!rows.length) h += '<tr><td colspan="5" class="muted">まだ投げていません</td></tr>';
+  rows.forEach(function (row, i) {
+    h += '<tr><td class="tno">' + (i + 1) + '</td>' + cols.map(function (t, ci) {
+      var r = row[t], sep = ci ? ' tsep' : '';
+      if (!r) return '<td class="pt' + sep + '"></td><td class="tot"></td>';
+      var c = r.event === 'win' ? 'c-win' : r.event === 'out' ? 'c-out' : r.event === 'bust' ? 'c-bust' : r.kind !== 'normal' ? (r.miss_streak >= 2 ? 'c-m2' : 'c-m1') : 'c-ok';
+      var tot = r.event === 'out' ? '0<small>失格</small>' : r.score_after;
+      return '<td class="pt' + sep + '">' + (r.kind === 'normal' ? r.points : '—') + '</td><td class="tot ' + c + '">' + tot + '</td>';
+    }).join('') + '</tr>';
+  });
+  return h + '</tbody></table>';
+}
+function scoreLegend() {
+  return '<div class="sclegend muted"><span>左の人が先攻・—はミス</span>' + [['rgba(234,179,8,.5)', '1ミス'], ['rgba(239,68,68,.45)', '2ミス連続'], ['rgba(153,27,27,.7)', '失格'], ['rgba(249,115,22,.55)', 'バースト'], ['rgba(34,197,94,.55)', '上がり']]
+    .map(function (x) { return '<span><i style="background:' + x[0] + '"></i>' + x[1] + '</span>'; }).join('') + '</div>';
+}
+function scoreTablesAll(st, m) {
+  var legs = Math.max(st.legScores.length, st.leg), h = '';
+  for (var lg = 1; lg <= legs; lg++) {
+    if (!st.log.some(function (r) { return r.leg === lg; })) continue;
+    var ls = st.legScores[lg - 1], f1 = st.log.filter(function (r) { return r.leg === lg; })[0].team;
+    h += '<div class="sctitle">' + lg + 'セット目' + (ls ? '（' + ls[f1 - 1] + '-' + ls[2 - f1] + '）' : '') + '</div><div class="sctwrap">' + scoreTable(st, m, lg, false) + '</div>';
+  }
+  return h ? h + scoreLegend() : '';
+}
+
+/* ---- 運営 ---- */
+function viewAdmin() {
+  if (!adminKey) return '<div class="card"><h2>運営</h2><p class="muted">運営パスワード（予選と同じ）を入れてください。</p><div class="row"><input type="password" id="adminKey" placeholder="運営パスワード"><button class="btn small" id="adminLogin">開く</button></div></div>';
+  var h = '<div class="card"><h2>予選順位</h2>';
+  h += S.seeds_confirmed ? '<p class="muted" style="margin:0">確定済みです（settings シートの honsen_seeds）。直すときはシートを書き換えてください。</p>'
+    : '<p class="muted" style="margin-top:0">いまは予選の結果から自動で出しています。「順位」タブの下の並びで確定します。</p><button class="btn small" data-hop="seeds">予選順位を確定</button>';
+  h += '</div>';
+  var lc = S.cards.filter(function (c) { return c.stage === 'league'; });
+  h += '<div class="card"><h2>順位戦の対戦表</h2>';
+  if (!lc.length) h += '<p class="muted" style="margin-top:0">' + S.seeds.length + '人の総当たり（' + (S.seeds.length * (S.seeds.length - 1) / 2) + '試合）を作ります。予選順位もこの並びで確定します。</p><button class="btn small" data-hop="cards">対戦表を作る</button>';
+  else {
+    h += '<p class="muted" style="margin-top:0">未消化の対戦を、没収試合（双方0勝）や不戦勝（50-0のセット2つ）にできます。</p>';
+    lc.filter(function (c) { return c.status === 'open' || c.status === 'forfeit' || c.status === 'walkover'; }).forEach(function (c) {
+      h += '<div class="adminrow"><div class="who">' + nm(c.p1) + ' vs ' + nm(c.p2) + (c.status === 'forfeit' ? ' <span class="badge">没収</span>' : c.status === 'walkover' ? ' <span class="badge">' + nm(c.winner) + 'の不戦勝</span>' : '') + '</div>' +
+        (c.status === 'open' ? '<button class="btn small ghost" data-hop="forfeit" data-card="' + esc(c.card_id) + '">没収</button><button class="btn small ghost" data-hop="walkover" data-card="' + esc(c.card_id) + '" data-win="' + esc(c.p1) + '">' + nm(c.p1) + 'の不戦勝</button><button class="btn small ghost" data-hop="walkover" data-card="' + esc(c.card_id) + '" data-win="' + esc(c.p2) + '">' + nm(c.p2) + 'の不戦勝</button>'
+          : '<button class="btn small ghost" data-hop="clear" data-card="' + esc(c.card_id) + '">未消化に戻す</button>') + '</div>';
+    });
+    if (!leagueOpenNow() && nowT() >= S.settings.league_end_at && lc.some(function (c) { return c.status === 'open'; })) h += '<div style="margin-top:8px"><button class="btn small danger" data-hop="forfeitRest">残りの未消化をすべて没収にする</button></div>';
+  }
+  h += '</div>';
+  if (lc.length && !S.title) {
+    h += '<div class="card"><h2>順位戦の確定</h2>' + (S.league_done ? '<p class="muted" style="margin-top:0">上位' + S.settings.league_advance + '名（' + S.standings.slice(0, 2).map(function (r) { return nm(r.id); }).join('・') + '）でタイトル戦のカードを作ります。</p><button class="btn small" data-hop="confirmLeague">順位戦を確定</button>'
+      : '<p class="muted" style="margin:0">未消化・試合中の対戦が残っているので、まだ確定できません。</p>') + '</div>';
+  }
+  var ms = S.matches.filter(function (m) { return m.status === 'done'; });
+  h += '<div class="card"><h2>試合の無効化</h2><p class="muted" style="margin-top:0">間違えて記録した試合を無効にすると、その対戦は未消化に戻ります。</p>';
+  if (!ms.length) h += '<p class="muted" style="margin:0">試合はまだありません。</p>';
+  ms.forEach(function (m) {
+    h += '<div class="adminrow"><div class="who">' + names(m.team1) + ' ' + m.legs1 + '-' + m.legs2 + ' ' + names(m.team2) + ' <span class="muted">' + stageLabel(card(m.card_id)) + '・' + fmt(m.started_at) + '</span></div><button class="btn small danger" data-hop="void" data-mid="' + esc(m.id) + '">無効にする</button></div>';
+  });
+  h += '<p class="muted" style="font-size:12px;margin:8px 0 0">期間（league_start_at・league_end_at・title_start_at・title_end_at）は settings シートで変えられます。</p></div>';
+  return h;
+}
+
+/* ---- イベント ---- */
+document.getElementById('reloadBtn').addEventListener('click', function () {
+  var b = this;
+  if (b.disabled) return;
+  b.disabled = true; b.classList.add('busy');
+  call('honsen').then(function (d) { S = d; render(); toast('最新の情報にしました'); })
+    .catch(function (e) { toast('更新できませんでした: ' + (e.message || e), true); })
+    .then(function () { b.disabled = false; b.classList.remove('busy'); });
+});
+document.getElementById('adminBtn').addEventListener('click', function () { scoreView = null; startCard = null; closeWatch(); tab = 'admin'; render(); window.scrollTo(0, 0); });
+document.getElementById('tabs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; scoreView = null; startCard = null; cancelArm = null; closeWatch(); tab = b.dataset.tab; render(); });
+document.getElementById('main').addEventListener('change', function (e) { if (e.target.id === 'meSel') { meId = e.target.value; store('kamo_h_me', meId); render(); } });
+document.getElementById('main').addEventListener('click', function (e) {
+  var scl = e.target.closest('[data-scleg]');
+  if (scl) { var lc0 = scoringId && LC[scoringId], wm = !scoringId && curWatch(); scoreSel = { mid: scoringId || watchId, leg: Number(scl.dataset.scleg), len: lc0 ? lc0.throws.length : wm ? (wm.throws || []).length : 0 }; render(); return; }
+  var t = e.target.closest('[data-sct],[data-scback],[data-watch],#watchBack,[data-start],#startBack,[data-sfirst],#startBtn,[data-score],[data-take],[data-takeno],[data-cancel],[data-cancelno],.cancelov,[data-pt],#okThrow,#undoThrow,#confirmEnd,[data-dfirst],#legStart,#closeScore,#forceMine,#reloadServer,#adminLogin,[data-hop]');
+  if (!t) return;
+  e.preventDefault();
+  var d = t.dataset;
+  if (d.sct) { if (d.sct === 'null' || !d.sct) return; closeWatch(); openScore(d.sct); return; }
+  if (d.scback) { scoreView = null; render(); return; }
+  if (d.watch) { openWatch(d.watch); return; }
+  if (t.id === 'watchBack') { closeWatch(); render(); window.scrollTo(0, 0); return; }
+  if (d.start) { startCard = d.start; startFirst = null; render(); window.scrollTo(0, 0); return; }
+  if (t.id === 'startBack') { startCard = null; render(); return; }
+  if (d.sfirst) { startFirst = Number(d.sfirst); render(); return; }
+  if (t.id === 'startBtn') {
+    t.disabled = true; startSending++; showSendNotice();
+    act('honsenStart', { card_id: startCard, first_team: startFirst }, '試合を開始しました').then(function (data) {
+      startSending--; showSendNotice();
+      if (!data) { render(); return; }
+      startCard = null; startFirst = null;
+      if (data.started) openScoring(data.started); else render();
+    });
+    return;
+  }
+  if (d.score) { openScoring(d.score); return; }
+  if (d.takeno) { takeArm = null; render(); return; }
+  if (d.take) { if (takeArm !== d.take) { takeArm = d.take; render(); return; } takeArm = null; openScoring(d.take); return; }
+  if (d.cancelno || (t.classList.contains('cancelov') && e.target === t)) { cancelArm = null; render(); return; }
+  if (d.cancel) {
+    var cid = d.cancel;
+    if (cancelArm !== cid) { cancelArm = cid; render(); return; }
+    cancelArm = null; t.disabled = true;
+    if (scoringId === cid) clearTimeout(syncTimer);
+    call('honsenCancel', { match_id: cid, device: deviceId() }).then(function (data) {
+      S = data; lcDrop(cid); if (scoringId === cid) scoringId = null; if (watchId === cid) closeWatch(); render(); toast('試合を取り消しました');
+    }).catch(function (er) { render(); toast(er.message || String(er), true); });
+    return;
+  }
+  if (d.pt) { var lp = LC[scoringId], v = Number(d.pt); lp.selPt = lp.selPt === v ? null : v; render(); return; }
+  if (t.id === 'okThrow') { var lo = LC[scoringId]; if (lo.selPt) addThrow('normal', lo.selPt); else addThrow('miss'); return; }
+  if (t.id === 'undoThrow') { undoThrow(); return; }
+  if (t.id === 'confirmEnd') { LC[scoringId].confirmEnd = true; LC[scoringId].ver++; lcSave(scoringId); queueSync(true); render(); return; }
+  if (d.dfirst) { LC[scoringId].draft.first = Number(d.dfirst); render(); return; }
+  if (t.id === 'legStart') { var lg = LC[scoringId]; lg.leg3_first = lg.draft.first; lg.draft = null; changed(); return; }
+  if (t.id === 'closeScore') { scoringId = null; render(); return; }
+  if (t.id === 'forceMine') { var lf = LC[scoringId]; lf.conflict = null; lf.takeover = true; lf.ver++; lcSave(scoringId); queueSync(true); render(); return; }
+  if (t.id === 'reloadServer') { var rid = scoringId; lcDrop(rid); call('honsen').then(function (dd) { S = dd; openScoring(rid); }); return; }
+  if (t.id === 'adminLogin') { var k = document.getElementById('adminKey').value; call('honsenAdmin', { admin_key: k, op: 'check' }).then(function () { adminKey = k; render(); }).catch(function (er) { toast(er.message || er, true); }); return; }
+  if (d.hop) {
+    var needSure = { forfeit: 1, walkover: 1, forfeitRest: 1, confirmLeague: 1, void: 1, cards: 1 };
+    if (needSure[d.hop] && !d.sure) { t.dataset.sure = 1; t.textContent = 'もう一度押すと実行'; return; }
+    var msgs = { seeds: '予選順位を確定しました', cards: '対戦表を作りました', forfeit: '没収試合にしました', walkover: '不戦勝にしました', clear: '未消化に戻しました', forfeitRest: '残りを没収試合にしました', confirmLeague: '順位戦を確定しました。タイトル戦のカードを作りました', void: '試合を無効にしました' };
+    act('honsenAdmin', { admin_key: adminKey, op: d.hop, card_id: d.card, winner: d.win, match_id: d.mid }, msgs[d.hop]);
+    return;
+  }
+});
+
+if (VIEW_ONLY) {
+  document.body.classList.add('viewonly');
+  document.title = '鴨王戦 本戦（観戦用）';
+  document.querySelector('header h1').textContent = '鴨王戦 本戦（観戦用）';
+  document.querySelector('header .hrow').style.display = 'none';
+  document.getElementById('viewBanner').hidden = false;
+}
+load();
+setInterval(function () {
+  if (document.visibilityState !== 'visible' || syncing) return;
+  if (scoringId && LC[scoringId] && LC[scoringId].ver > LC[scoringId].sentVer) { queueSync(true); return; }
+  if (scoringId || startCard || tab === 'admin' || document.activeElement.matches('input,select')) return;
+  call('honsen').then(function (d) { S = d; render(); }).catch(function () {});
+}, 30000);
+</script>
+</body>
+</html>
