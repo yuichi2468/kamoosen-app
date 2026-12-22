@@ -502,7 +502,12 @@ body.viewonly header .sub { padding-right: 0; }
 .lgtable td, .lgtable th { padding-left: 4px; padding-right: 4px; }
 .lgtable tr.adv td { background: var(--accent-soft); }
 .lgtable tr.cut td { border-bottom: 3px solid var(--accent); }
-.lgtable .nm { white-space: normal; }
+.lgwrap { overflow-x: auto; margin: 0 -4px; }
+.lgtable { font-size: 12px; }
+.lgtable td, .lgtable th { padding-left: 3px; padding-right: 3px; }
+.lgtable td, .lgtable th { white-space: nowrap; }
+.lgtable .nm { white-space: normal; word-break: break-all; min-width: 4em; max-width: 5em; }
+.lgtable .nm .badge { display: block; width: max-content; margin-top: 2px; }
 .seedtag { font-size: 11px; color: var(--muted); }
 .hoshi { overflow-x: auto; margin: 0 -4px; }
 .hoshi table { font-size: 12px; width: auto; min-width: 100%; }
@@ -825,12 +830,12 @@ function viewRank() {
   var adv = S.settings.league_advance, done = S.league_done;
   var h = '<div class="card"><h2>順位戦の順位' + (done ? '' : ' <span class="badge warn">暫定</span>') + '</h2>';
   if (!S.cards.some(function (c) { return c.stage === 'league'; })) h += '<p class="muted">対戦表はまだできていません（運営が作ります）。下は出場者と予選順位です。</p>';
-  h += '<table class="lgtable"><thead><tr><th class="num">順位</th><th>名前</th><th class="num">勝-敗</th><th class="num">得失<br>セット</th><th class="num">平均<br>得点</th><th class="num">予選</th><th class="num">残り</th></tr></thead><tbody>';
+  h += '<div class="lgwrap"><table class="lgtable"><thead><tr><th class="num">順位</th><th>名前</th><th class="num">勝-敗</th><th class="num">得失<br>セット</th><th class="num">平均<br>得点</th><th class="num">総<br>得点</th><th class="num">総<br>セット</th><th class="num">予選</th><th class="num">残り</th></tr></thead><tbody>';
   S.standings.forEach(function (r, i) {
     h += '<tr class="' + (i < adv ? 'adv' : '') + (i === adv - 1 ? ' cut' : '') + '"><td class="num">' + r.rank + '</td><td class="nm">' + nm(r.id) + (i < adv ? ' <span class="badge ok">' + (done ? 'タイトル戦' : '圏内') + '</span>' : '') + '</td>' +
-      '<td class="num">' + r.wins + '-' + r.losses + '</td><td class="num">' + sgnText(r.set_diff) + '</td><td class="num">' + avgText(r.avg) + '</td><td class="num"><span class="seedtag">' + esc(seedLabel(r.id)) + '</span></td><td class="num">' + r.remaining + '</td></tr>';
+      '<td class="num">' + r.wins + '-' + r.losses + '</td><td class="num">' + sgnText(r.set_diff) + '</td><td class="num">' + avgText(r.avg) + '</td><td class="num">' + (r.points || 0) + '</td><td class="num">' + (r.sets || 0) + '</td><td class="num"><span class="seedtag">' + esc(seedLabel(r.id)) + '</span></td><td class="num">' + r.remaining + '</td></tr>';
   });
-  h += '</tbody></table>';
+  h += '</tbody></table></div>';
   h += '<p class="muted" style="font-size:12px;margin:8px 0 0">順位は 勝利数 → 得失セット差 → 1セット当たりの平均得点 → 予選順位 の順に比べて決めます。上位' + adv + '名がタイトル戦に進みます。</p></div>';
   h += hoshiTable();
   h += seedCard();
