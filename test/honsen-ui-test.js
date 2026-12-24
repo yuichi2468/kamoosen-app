@@ -127,7 +127,8 @@ const legW = wf => wf ? [N(12), N(5), N(12), N(5), N(12), N(5), N(12), N(5), N(2
     if (!/対戦できる時間[\s\S]*上野[\s\S]*12\/15\(火\) 19時台/.test(tx)) throw new Error('2人とも空いている時間が出ていない: ' + tx.slice(0, 600)); }
   await shot('8_sched');
   if (await v.$('nav button[data-tab=sched]')) throw new Error('観戦用ページに日程タブがある');
-  if (await page.isVisible('nav button[data-tab=title]')) throw new Error('順位戦の確定前にタイトル戦タブが出ている');
+  await page.click('nav button[data-tab=title]');
+  if (!(await page.textContent('#main')).includes('運営が確定すると始められます')) throw new Error('確定前のタイトル戦タブの案内がない');
   // タイトル戦: 残りを不戦勝・没収にして確定
   const S = g.api('honsen', {}).data;
   S.cards.filter(c => c.status === 'open').forEach((c, i) => g.api('honsenAdmin', { admin_key: 'k', op: i % 2 ? 'forfeit' : 'walkover', card_id: c.card_id, winner: c.p1 }));

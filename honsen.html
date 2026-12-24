@@ -577,7 +577,7 @@ body.viewonly header .sub { padding-right: 0; }
 <nav id="tabs">
   <button data-tab="rank" class="on">順位</button>
   <button data-tab="play">試合</button>
-  <button data-tab="title" hidden>タイトル戦</button>
+  <button data-tab="title">タイトル戦</button>
   <button data-tab="log">履歴</button>
   <button data-tab="sched">日程</button>
 </nav>
@@ -802,8 +802,7 @@ function render() {
     ph === 'league_end' ? '順位戦の試合開始は締切済み' :
     ph === 'title_before' ? 'タイトル戦 ' + fmt(s.title_start_at) + ' 開始' :
     ph === 'title' ? 'タイトル戦（' + S.title.wins[0] + '-' + S.title.wins[1] + '）' : 'タイトル戦 終了';
-  if (!S.title && tab === 'title') tab = 'rank';
-  document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); if (b.dataset.tab === 'title') b.hidden = !S.title; }); // タイトル戦タブは順位戦を確定してから出す
+  document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
   document.getElementById('adminBtn').classList.toggle('on', tab === 'admin');
   var html = scoreView ? viewScoreScreen() : scoringId ? viewScoring() : watchId ? viewWatch() : ({ rank: viewRank, play: viewPlay, title: viewTitle, log: viewLog, admin: viewAdmin, sched: viewSched })[tab]();
   var osw = document.querySelector('.sctwrap.live'), keepY = watchId && osw && osw.scrollTop + osw.clientHeight < osw.scrollHeight - 4 ? osw.scrollTop : null;
