@@ -92,6 +92,13 @@ const N = p => ({ kind: 'normal', points: p });
   const p = await open('/honsen/');
   await p.click('nav button[data-tab=play]');
   await p.click('.match [data-watch], .match.tap[data-watch]');
+  // はじめはオフ。運営メニューでオンにすると使える
+  await p.waitForSelector('.board');
+  assert.strictEqual(await p.$('#videoOps'), null);
+  await p.click('#adminBtn'); await p.fill('#adminKey', 'k'); await p.click('#adminLogin');
+  await p.waitForSelector('[data-liveon="1"]'); assert.strictEqual(await p.$('#liveUrl'), null);
+  await p.click('[data-liveon="1"]'); await p.waitForSelector('#liveUrl');
+  await p.click('nav button[data-tab=play]'); await p.click('.match.tap[data-watch]');
   await p.click('[data-vopen]');
   await p.click('[data-vkind=embed]');
   await p.fill('#vUrl', 'https://example.com/x');
@@ -184,7 +191,7 @@ const N = p => ({ kind: 'normal', points: p });
   assert.strictEqual(await p.isVisible('#liveBox'), false);
 
   // 運営: 受付の URL の確認
-  await p.click('#adminBtn'); await p.fill('#adminKey', 'k'); await p.click('#adminLogin'); await p.waitForSelector('#liveUrl');
+  await p.click('#adminBtn'); await p.waitForSelector('#liveUrl');
   await p.locator('#liveUrlSave').scrollIntoViewIfNeeded(); await p.screenshot({ path: path.join(out, '6_admin.png') });
 
   // 終わった試合に録画を付けると、スコア表と一緒に見られる
@@ -193,6 +200,11 @@ const N = p => ({ kind: 'normal', points: p });
   await v.waitForSelector('#liveBox iframe'); await v.waitForSelector('.sct');
   assert(!/autoplay=1/.test(await v.getAttribute('#liveBox iframe', 'src')));
   assert(watchCalls.every(a => ['honsen', 'honsenWatch', 'honsenThrows'].includes(a)), '観戦用ページが書き込みの API を呼んだ');
+  // オフにすると、映像も印も見る側から消える
+  await p.click('[data-liveon="0"]'); await p.waitForSelector('[data-liveon="1"]');
+  await p.locator('[data-liveon]').scrollIntoViewIfNeeded(); await p.screenshot({ path: path.join(out, '7_admin_off.png') });
+  await v.click('#reloadBtn'); await v.waitForFunction(() => document.getElementById('liveBox').hidden);
+  assert.strictEqual(await v.$('.badge.live'), null);
   if (errors.length) throw new Error('画面のエラー: ' + errors.join(' / '));
   global.fetch = realFetch;
   console.log('ライブ配信の画面テスト: OK（スクリーンショット: ' + out + '）');

@@ -115,6 +115,7 @@ var DEFAULT_SETTINGS = [
   ['honsen_seeds', '', '本戦: 予選順位の並び（選手IDのカンマ区切り、上から。鴨王は参考順位の位置。空欄なら予選の結果から自動。運営画面の「予選順位を確定」で入る）'],
   ['league_advance', 2, '本戦: 順位戦からタイトル戦へ進む人数'],
   ['title_wins', 3, '本戦: タイトル戦で優勝に必要な勝ち数（3 なら5番勝負）'],
+  ['live_enabled', false, '本戦: ライブ配信の機能を画面に出すか（TRUE / FALSE）。運営メニューの「ライブ配信」で切り替えられる'],
   ['live_worker_url', '', '本戦: アプリから直接配信するときの受付（Cloudflare Worker）の URL。空欄なら直接配信は使わない']
 ];
 
@@ -1815,12 +1816,12 @@ function honsenState_() {
   var seeds = honsenSeeds_(cfg, players);
   var comp = computeHonsen(cards, matches, seeds.ids, cfg);
   var cardMap = {}; comp.cards.forEach(function (c) { cardMap[c.card_id] = c; });
-  var pr = honsenPeriods_(cfg), videos = honsenVideoMap_();
+  var pr = honsenPeriods_(cfg), liveOn = toBool_(cfg.live_enabled), videos = liveOn ? honsenVideoMap_() : {};
   return {
     now: Date.now(),
     settings: { league_start_at: pr.league_start_at, league_end_at: pr.league_end_at, title_start_at: pr.title_start_at, title_end_at: isNaN(pr.title_end_at) ? null : pr.title_end_at,
                 league_advance: num_(cfg.league_advance, 2), title_wins: num_(cfg.title_wins, 3),
-                live_url: String(cfg.live_worker_url || '').trim().replace(/\/+$/, '') },
+                live_on: liveOn, live_url: !liveOn ? '' : String(cfg.live_worker_url || '').trim().replace(/\/+$/, '') },
     players: players.map(function (p) { return { id: p.player_id, name: String(p.name) }; }),
     seeds: seeds.info.map(function (s) { return { id: s.id, qual_rank: s.qual_rank, fixed: s.fixed, total: s.total }; }),
     seeds_confirmed: seeds.confirmed,
@@ -1844,6 +1845,11 @@ function honsenWrite_(action, p) {
     var op = String(p.op || '');
     var seeds = honsenSeeds_(cfg, players);
     if (op === 'check') return { value: { ok: true } };
+    if (op === 'liveOn') { // ライブ配信の機能を出す・隠す（付けた映像の情報は消さない）
+      setSetting_('live_enabled', !!p.on);
+      log_('honsenLiveOn', 'admin', p.on ? 'オン' : 'オフ');
+      return {};
+    }
     if (op === 'liveUrl') { // アプリから直接配信するときの受付（Cloudflare Worker）の URL
       var lu = String(p.url || '').trim().replace(/\/+$/, '');
       if (lu && !/^https:\/\/[A-Za-z0-9.-]+$/.test(lu)) throw new Error('https:// で始まる受付の URL を入れてください');
@@ -1927,6 +1933,7 @@ function honsenWrite_(action, p) {
     return { started: id };
   }
 
+  if (action === 'honsenVideo' && !toBool_(cfg.live_enabled) && p.op !== 'stop') throw new Error('ライブ配信はいま使えません（運営がオフにしています）');
   if (action === 'honsenVideo') return honsenVideoWrite_(p, matches, device, now);
 
   var m = findHM(p.match_id);
@@ -1985,7 +1992,8 @@ function honsenHandle_(action, p) {
     cards.forEach(function (c) { cardMap[c.card_id] = c; });
     var m = readHonsenMatches_().filter(function (x) { return x.match_id === String(p.match_id || ''); })[0];
     if (!m) throw new Error('試合が見つかりません');
-    return { now: Date.now(), match: honsenMatchOut_(m, cardMap, true, honsenVideoMap_()) };
+    var liveOn = toBool_(readSettings_().live_enabled);
+    return { now: Date.now(), live_on: liveOn, match: honsenMatchOut_(m, cardMap, true, liveOn ? honsenVideoMap_() : {}) };
   }
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_WAIT_MS)) throw new Error(BUSY_MSG);

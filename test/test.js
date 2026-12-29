@@ -1181,6 +1181,7 @@ t('順位: すべて同じなら予選順位', () => {
     const g = mkH(), V = p => g.api('honsenVideo', Object.assign({ device: 'cam' }, p));
     const vid = (r, id) => JSON.parse(JSON.stringify(r.data.matches.find(m => m.id === id).video || null));
     g.api('honsenAdmin', { admin_key: 'k', op: 'cards' });
+    g.api('honsenAdmin', { admin_key: 'k', op: 'liveOn', on: true });
     const m1 = g.api('honsenStart', { card_id: 'L1', first_team: 1, device: 'd1' }).data.started;
     const m2 = g.api('honsenStart', { card_id: 'L6', first_team: 1, device: 'd2' }).data.started;
     eq(V({ match_id: m1, op: 'youtube', url: 'https://example.com/' }).ok, false);
@@ -1207,8 +1208,23 @@ t('順位: すべて同じなら予選順位', () => {
     eq(vid(V({ match_id: m1, op: 'clear' }), m1), null);
     eq(g.__sheets.honsen_videos.getLastRow(), 3); // 1試合1行
   });
+  t('ライブ配信: 運営がオン・オフできる。はじめはオフ。オフの間は映像を渡さず、付けられない', () => {
+    const g = mkH(), on = v => g.api('honsenAdmin', { admin_key: 'k', op: 'liveOn', on: v });
+    g.api('honsenAdmin', { admin_key: 'k', op: 'cards' });
+    const id = g.api('honsenStart', { card_id: 'L1', first_team: 1, device: 'd1' }).data.started;
+    const add = () => g.api('honsenVideo', { match_id: id, op: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ', device: 'x' });
+    eq(g.api('honsen', {}).data.settings.live_on, false);
+    eq(add().ok, false);
+    eq(g.api('honsenAdmin', { admin_key: 'x', op: 'liveOn', on: true }).ok, false);
+    eq(on(true).data.settings.live_on, true);
+    eq(add().data.matches[0].video.id, 'dQw4w9WgXcQ');
+    eq(on(false).data.matches[0].video || null, null);
+    eq(g.api('honsenWatch', { match_id: id }).data.match.video || null, null);
+    eq(on(true).data.matches[0].video.id, 'dQw4w9WgXcQ'); // オフにしても情報は残る
+  });
   t('ライブ配信: 受付の URL は運営だけが変えられる', () => {
     const g = mkH();
+    g.api('honsenAdmin', { admin_key: 'k', op: 'liveOn', on: true });
     eq(g.api('honsen', {}).data.settings.live_url, '');
     eq(g.api('honsenAdmin', { admin_key: 'x', op: 'liveUrl', url: 'https://a.workers.dev' }).ok, false);
     eq(g.api('honsenAdmin', { admin_key: 'k', op: 'liveUrl', url: 'http://a.workers.dev' }).ok, false);

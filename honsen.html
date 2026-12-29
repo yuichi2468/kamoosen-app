@@ -1142,6 +1142,7 @@ function liveCall(path, body) { // 受付（Cloudflare Worker）への送信
     .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.error || '受付につながりません'); return d; }); });
 }
 function syncLive() {
+  if (CAST && !S.settings.live_on) { castEnd(); toast('ライブ配信がオフになったので、配信を終了しました', true); return; }
   var box = document.getElementById('liveBox'), m = liveMatch(), v = liveVideoOf(m);
   var key = CAST ? 'cast' : v ? [v.kind, v.kind === 'app' ? v.session : v.id, v.show || '', m.status === 'playing' ? 'live' : 'rec'].join('|') : '';
   // 試合が終わっても、いま見ている YouTube の映像は作り直さない（最後の場面で途切れないように）
@@ -1322,7 +1323,7 @@ function nextOnAir(m) { // 続けて配信しているとき、同じ映像で�
   return v && S.matches.filter(function (x) { return x.status === 'playing' && x.id !== m.id && x.video && x.video.kind === v.kind && (v.kind === 'app' ? x.video.session === v.session : x.video.id === v.id); })[0];
 }
 function videoOps(m) {
-  if (VIEW_ONLY) return '';
+  if (VIEW_ONLY || !S.settings.live_on) return '';
   var v = liveVideoOf(m), live = m.status === 'playing', o = vOps && vOps.mid === m.id ? vOps : null;
   var h = '<div class="match ops" id="videoOps"><h3>' + (live ? 'ライブ配信' : '録画') + '</h3>';
   if (!o) {
@@ -1357,7 +1358,7 @@ function copyText(t) {
 }
 document.getElementById('main').addEventListener('input', function (e) { if (e.target.id === 'vUrl' && vOps) vOps.url = e.target.value; });
 document.getElementById('main').addEventListener('click', function (e) {
-  var t = e.target.closest('[data-vopen],[data-vclose],[data-vkind],[data-vsave],[data-vclear],[data-vcopyfrom],[data-vcast],[data-vcam],[data-vcopy],#liveUrlSave');
+  var t = e.target.closest('[data-vopen],[data-vclose],[data-vkind],[data-vsave],[data-vclear],[data-vcopyfrom],[data-vcast],[data-vcam],[data-vcopy],[data-liveon],#liveUrlSave');
   if (!t) return;
   var d = t.dataset;
   if (d.vopen) { vOps = { mid: d.vopen, kind: null, url: '' }; render(); }
@@ -1365,6 +1366,7 @@ document.getElementById('main').addEventListener('click', function (e) {
   else if (d.vkind) { vOps.kind = d.vkind; render(); }
   else if (d.vcopy) copyText(d.vcopy);
   else if (d.vcam) castOpen(d.vcam);
+  else if (d.liveon) { t.disabled = true; act('honsenAdmin', { admin_key: adminKey, op: 'liveOn', on: d.liveon === '1' }, d.liveon === '1' ? 'ライブ配信をオンにしました' : 'ライブ配信をオフにしました').then(function (r) { if (!r) render(); }); }
   else if (d.vsave) { t.disabled = true; videoSend({ match_id: d.vsave, op: 'youtube', url: vOps.url, show: vOps.kind }, '映像を付けました').then(function (r) { if (!r) render(); }); }
   else if (d.vclear) { if (!d.sure) { d.sure = 1; t.textContent = 'もう一度押すと外す'; return; } videoSend({ match_id: d.vclear, op: 'clear' }, '映像を外しました'); }
   else if (d.vcopyfrom) { t.disabled = true; videoSend({ match_id: d.mid, op: 'copy', from: d.vcopyfrom }, '映像を付けました').then(function (r) { if (!r) render(); }); }
@@ -1379,8 +1381,10 @@ document.getElementById('main').addEventListener('click', function (e) {
   }
 });
 function adminLive() {
-  var h = '<div class="card"><h2>ライブ配信</h2>';
-  if (overlayUrl()) h += '<p class="muted" style="margin-top:0">配信用スコア画面のURLです。いま行っている試合の点数に自動で切り替わるので、配信アプリに一度入れれば続けて使えます。同時に2試合あるときは、試合ごとのURL（観戦画面の「映像を付ける」）を使ってください。</p>' + copyRow(overlayUrl());
+  var on = S.settings.live_on, h = '<div class="card"><h2>ライブ配信 <span class="badge' + (on ? ' ok">オン' : '">オフ') + '</span></h2>';
+  h += '<p class="muted" style="margin-top:0">' + (on ? '試合に映像を付けられます。オフにすると、映像と「映像を付ける」が全員の画面から消えます（付けた映像の情報は残ります）。' : 'いまは映像に関する表示が全員の画面で隠れています。') + '</p><button class="btn small' + (on ? ' ghost' : '') + '" data-liveon="' + (on ? '0' : '1') + '">' + (on ? 'オフにする' : 'オンにする') + '</button>';
+  if (!on) return h + '</div>';
+  if (overlayUrl()) h += '<p class="muted">配信用スコア画面のURLです。いま行っている試合の点数に自動で切り替わるので、配信アプリに一度入れれば続けて使えます。同時に2試合あるときは、試合ごとのURL（観戦画面の「映像を付ける」）を使ってください。</p>' + copyRow(overlayUrl());
   return h + '<p class="muted">アプリから直接配信するときの受付（Cloudflare Worker）のURLです。空欄なら直接配信は使えません。</p><div class="row lvcopy"><input type="text" inputmode="url" id="liveUrl" placeholder="https://….workers.dev" value="' + esc(S.settings.live_url || '') + '"><button class="btn small" id="liveUrlSave">保存して確認</button></div></div>';
 }
 
@@ -1409,7 +1413,7 @@ function ovPoll() {
   (S && ovId ? Promise.resolve() : pick()).then(function () {
     if (!ovId) { again(8000); return; }
     return call('honsenWatch', { match_id: ovId }).then(function (d) {
-      document.getElementById('ov').innerHTML = d.match.status === 'void' ? '' : ovHtml(d.match);
+      document.getElementById('ov').innerHTML = d.match.status === 'void' || !d.live_on ? '' : ovHtml(d.match);
       if (d.match.status === 'playing') { again(3000); return; }
       if (OVERLAY !== 'auto') { again(15000); return; }
       return pick().then(function () { again(8000); }); // 終わったら次の試合を探す。始まるまでは結果を出したままにする
