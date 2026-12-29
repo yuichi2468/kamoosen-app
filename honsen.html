@@ -563,6 +563,38 @@ body.viewonly header .sub { padding-right: 0; }
 .schh:disabled { opacity: .35; cursor: default; }
 .schsave { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 0 2px; background: var(--card); }
 .schsave .btn { flex: 1; }
+/* ライブ配信（ライブ配信 設計書） */
+.badge.live { background: #c4281c; color: #fff; }
+#liveBox { max-width: 760px; margin: 0 auto; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 6; }
+#liveBox[hidden] { display: none; }
+body.haslive nav { position: static; }
+.lvframe { position: relative; background: #000; aspect-ratio: 16 / 9; max-height: max(200px, 45vh); width: 100%; overflow: hidden; }
+.lvframe iframe, .lvframe video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; }
+.lvnote { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; text-align: center; }
+.lvon { position: absolute; left: 8px; top: 8px; background: #c4281c; color: #fff; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
+.lvnote[hidden], .lvon[hidden], .lvbar [hidden] { display: none; }
+.lvbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; font-size: 12px; color: var(--muted); }
+.lvbar a.btn, .lvcopy a.btn { text-decoration: none; }
+.lvpicks { display: grid; gap: 6px; margin: 6px 0 10px; }
+.lvpick { text-align: left; border: 2px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); padding: 9px 11px; font: inherit; cursor: pointer; }
+.lvpick.on { border-color: var(--accent); background: var(--accent-soft); }
+.lvpick b, .lvpick small { display: block; }
+.lvpick small { color: var(--muted); font-size: 12px; }
+.lvcopy input { flex: 1 1 180px; min-width: 0; font-size: 16px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+body.scoring #liveBox .lvframe { max-height: 18vh; }
+/* 配信用スコア画面 */
+#ov { display: none; }
+html.overlay, html.overlay body { background: transparent; color-scheme: normal; }
+html.overlay body > * { display: none; }
+html.overlay body > #ov { display: block; padding: 1vw; font-size: 4vw; line-height: 1.25; color: #fff; }
+.ovrow { display: grid; grid-template-columns: 1fr 1fr; gap: 1vw; }
+.ovs { display: flex; align-items: center; gap: .3em; padding: .15em .5em; border-radius: .3em; background: #1f4fa3; border: .12em solid transparent; min-width: 0; }
+.ovs.t2 { background: #a83a1c; }
+.ovs.turn { border-color: #ffd84d; }
+.ovn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.ovst { color: #ffd84d; }
+.ovs b { font-size: 1.9em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ovinfo { margin-top: .25em; padding: .15em .6em; border-radius: .3em; background: rgba(0,0,0,.72); font-size: .8em; text-align: center; }
 </style>
 </head>
 <body>
@@ -582,7 +614,9 @@ body.viewonly header .sub { padding-right: 0; }
   <button data-tab="sched">日程</button>
 </nav>
 <div class="viewbanner" id="viewBanner" hidden>観戦用のページです（見るだけ）・記録は参加者用のアプリで</div>
+<section id="liveBox" aria-label="試合の映像" hidden></section>
 <main id="main"><div class="loading">読み込み中…</div></main>
+<div id="ov"></div>
 <div class="toast" id="toast"></div>
 <div class="sendnotice" id="sendNotice" role="alert" hidden></div>
 
@@ -809,6 +843,7 @@ function render() {
   document.getElementById('main').innerHTML = html;
   var sw = document.querySelector('.sctwrap.live'); if (sw) sw.scrollTop = keepY !== null ? keepY : sw.scrollHeight;
   document.body.classList.toggle('scoring', !!scoringId);
+  syncLive();
   showSendNotice();
 }
 function sendingWhat() {
@@ -886,7 +921,7 @@ function liveLine(m) {
 function matchCard(m) {
   var mineDev = !VIEW_ONLY && m.scorer === '端末' + deviceId(), c = card(m.card_id);
   var h = '<div class="match tap" data-watch="' + esc(m.id) + '" role="button" tabindex="0"><div class="vs"><div class="side t1">' + names(m.team1) + '</div><div class="muted">vs</div><div class="side t2">' + names(m.team2) + '</div></div>';
-  h += '<div class="meta">' + stageLabel(c) + '　開始 ' + fmt(m.started_at) + (mineDev ? '　<b>この端末で記録中</b>' : '') + '</div>';
+  h += '<div class="meta">' + stageLabel(c) + '　開始 ' + fmt(m.started_at) + (mineDev ? '　<b>この端末で記録中</b>' : '') + videoBadge(m) + '</div>';
   h += liveLine(m);
   h += '<div class="tapfoot">' + (mineDev ? '<button class="btn small" data-score="' + esc(m.id) + '">スコア入力に戻る</button>' : '<span></span>') + '<span class="tapgo">観戦する ›</span></div>';
   return h + '</div>';
@@ -957,7 +992,7 @@ function viewTitle() {
     var firstT = c.first_team || c.auto_first;
     var cls = c.status === 'none' ? ' none' : c.status === 'done' ? ' tap' : c.status === 'playing' ? ' tap' : '';
     var attr = c.status === 'done' ? ' data-sct="' + esc(c.match_id) + '"' : c.status === 'playing' ? ' data-watch="' + esc(c.match_id) + '"' : '';
-    h += '<div class="game' + cls + '"' + attr + '><div class="gh"><b>第' + c.game_no + '試合</b><span class="muted">' +
+    h += '<div class="game' + cls + '"' + attr + '><div class="gh"><b>第' + c.game_no + '試合' + (m ? videoBadge(m) : '') + '</b><span class="muted">' +
       (c.status === 'done' ? (m ? fmt(m.ended_at || m.started_at) : '') : c.status === 'playing' ? '試合中' : c.status === 'none' ? '行わない' : c.status === 'forfeit' ? '没収' : c.status === 'walkover' ? '不戦勝' : '') + '</span></div>';
     if (c.status === 'done' || c.status === 'walkover') {
       h += '<div>' + nm(c.winner) + ' の勝ち（' + Math.max(c.legs[0], c.legs[1]) + '-' + Math.min(c.legs[0], c.legs[1]) + '）' + (c.leg_scores ? '<span class="muted">　' + c.leg_scores.map(function (x) { return x[0] + '-' + x[1]; }).join(' / ') + '</span>' : '') + '</div>';
@@ -982,7 +1017,7 @@ function viewLog() {
     if (k !== lastDay) { h += '<div class="logday"><b>' + dayLabel(m.ended_at || m.started_at) + '</b></div>'; lastDay = k; }
     var c = card(m.card_id), w = m.winner;
     h += '<div class="match tap" data-sct="' + esc(m.id) + '"><div class="vs"><div class="side t1">' + (w === 1 ? '<b>' : '') + names(m.team1) + (w === 1 ? '</b>' : '') + '</div><div><b>' + m.legs1 + ' - ' + m.legs2 + '</b></div><div class="side t2">' + (w === 2 ? '<b>' : '') + names(m.team2) + (w === 2 ? '</b>' : '') + '</div></div>' +
-      '<div class="meta">' + stageLabel(c) + '　' + fmt(m.started_at) + (m.leg_scores ? '　' + m.leg_scores.map(function (x) { return x[0] + '-' + x[1]; }).join(' / ') : '') + '</div></div>';
+      '<div class="meta">' + stageLabel(c) + '　' + fmt(m.started_at) + (m.leg_scores ? '　' + m.leg_scores.map(function (x) { return x[0] + '-' + x[1]; }).join(' / ') : '') + videoBadge(m) + '</div></div>';
   });
   return h + '</div>';
 }
@@ -1004,7 +1039,7 @@ function viewScoreScreen() {
   if (x.loading || !x.data) return h + '<p class="muted">読み込み中…</p></div>';
   if (x.error) return h + '<div class="warnbox">' + esc(x.error) + '</div></div>';
   var st = molkkyReplay(engineOf(x.data), x.data.throws || []);
-  return h + scoreTablesAll(st, x.data) + '</div>';
+  return h + scoreTablesAll(st, x.data) + (m.status === 'done' ? videoOps(m) : '') + '</div>';
 }
 
 /* ---- 観戦 ---- */
@@ -1029,7 +1064,7 @@ function pollWatch() {
     watchRender();
   }).catch(function () { if (watchId !== id) return; watchErr = true; watchRender(); next(); });
 }
-function watchRender() { if (watchId && !scoringId && !scoreView) render(); }
+function watchRender() { if (watchId && !scoringId && !scoreView && !document.activeElement.matches('#main input')) render(); } // 映像の URL を入れている間は書き換えない
 function stars(n) { var s = ''; for (var i = 0; i < n; i++) s += '☆'; return s; }
 function scoreBoard(st, m) {
   return '<div class="board">' + [1, 2].map(function (t) {
@@ -1066,6 +1101,8 @@ function viewWatch() {
   else if (st.finished) h += scoreTablesAll(st, m);
   else h += liveTables(st, m, m.id, (m.throws || []).length);
   if (live) h += '<p class="muted" style="margin:6px 0 0;font-size:12px">約' + (WATCH_MS / 1000) + '秒ごとに自動で更新します。</p>';
+  var nx = !live && nextOnAir(m);
+  if (nx) h += '<p><button class="btn small" data-watch="' + esc(nx.id) + '">同じ配信の次の試合を見る ›</button></p>';
   if (live && !VIEW_ONLY) h += watchOps(m);
   return h + '</div>';
 }
@@ -1085,7 +1122,299 @@ function watchOps(m) {
   else h += '<button class="btn small" data-take="' + esc(m.id) + '">この端末で記録を引き継ぐ</button>';
   h += cancelBtn(m) + '</div>';
   if (!mineDev && m.scorer && takeArm !== m.id) h += '<div class="muted" style="margin-top:4px">ほかの端末で記録中です。</div>';
-  return h + '</div>';
+  return h + '</div>' + videoOps(m);
+}
+
+/* ---- ライブ配信（ライブ配信 設計書） ----
+ * 映像は #main の外の #liveBox に置く。#main は約5秒ごとに丸ごと書き換えるので、中に置くと再生が最初に戻ってしまう。
+ * 映像が変わったとき（LV.key が変わったとき）だけ作り直す。 */
+var LV = { key: '', pc: null, timer: null, tries: 0, sound: false };
+var CAST = null;          // この端末で撮影して配信しているとき { mid, state, stream, pc, session, tracks, facing, mic, note, wake }
+var vOps = null;          // 映像を付ける欄 { mid, kind: 'embed'|'link'|'app'|null, url }
+var castArm = false;
+var RTC_CONF = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }], bundlePolicy: 'max-bundle' };
+
+function liveVideoOf(m) { return m && m.video && (m.video.kind !== 'app' || m.status === 'playing') ? m.video : null; }
+function liveMatch() { return scoringId ? null : scoreView ? findM(scoreView) : watchId ? curWatch() : null; }
+function videoBadge(m) { return liveVideoOf(m) ? ' <span class="badge live">' + (m.status === 'playing' ? 'ライブ' : '映像') + '</span>' : ''; }
+function liveCall(path, body) { // 受付（Cloudflare Worker）への送信
+  return fetch(S.settings.live_url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+    .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.error || '受付につながりません'); return d; }); });
+}
+function syncLive() {
+  var box = document.getElementById('liveBox'), m = liveMatch(), v = liveVideoOf(m);
+  var key = CAST ? 'cast' : v ? [v.kind, v.kind === 'app' ? v.session : v.id, v.show || '', m.status === 'playing' ? 'live' : 'rec'].join('|') : '';
+  // 試合が終わっても、いま見ている YouTube の映像は作り直さない（最後の場面で途切れないように）
+  if (!CAST && v && v.kind === 'youtube' && LV.key === [v.kind, v.id, v.show, 'live'].join('|')) key = LV.key;
+  if (key !== LV.key) {
+    liveStop();
+    LV.key = key; LV.tries = 0;
+    box.hidden = !key;
+    document.body.classList.toggle('haslive', !!key && !(v && v.show === 'link' && !CAST));
+    box.innerHTML = !key ? '' : CAST ? castHtml() : v.kind === 'app' ? appHtml() : ytHtml(v, m.status === 'playing');
+    if (CAST) castVideo(); else if (v && v.kind === 'app') appConnect(key, v);
+  }
+  if (CAST) castUpdate();
+}
+function liveStop() {
+  clearTimeout(LV.timer);
+  if (LV.pc) { LV.pc.onconnectionstatechange = LV.pc.ontrack = null; LV.pc.close(); LV.pc = null; }
+}
+function ytHtml(v, live) {
+  var link = '<a class="btn small' + (v.show === 'link' ? '' : ' ghost') + '" href="https://www.youtube.com/watch?v=' + esc(v.id) + '" target="_blank" rel="noopener">' + (v.show === 'link' ? (live ? '▶ ライブを見る（YouTube）' : '▶ 録画を見る（YouTube）') : 'YouTubeで開く') + '</a>';
+  if (v.show === 'link') return '<div class="lvbar">' + link + '<span>点数入りの映像が開きます</span></div>';
+  return '<div class="lvframe"><iframe src="https://www.youtube.com/embed/' + esc(v.id) + '?playsinline=1&amp;rel=0' + (live ? '&amp;autoplay=1&amp;mute=1' : '') + '" title="試合の映像" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>' +
+    '<div class="lvbar">' + link + '<span>' + (live ? '映像は点数より少し遅れます' : '') + '</span></div>';
+}
+/* 見る側（アプリからの配信） */
+function appHtml() {
+  return '<div class="lvframe"><video id="lvVideo" playsinline autoplay muted></video><div class="lvnote" id="lvNote">映像につないでいます…</div></div>' +
+    '<div class="lvbar"><button class="btn small ghost" data-lv="sound" id="lvSound">' + (LV.sound ? '🔊 音を消す' : '🔇 音を出す') + '</button><span>通信量は1時間で約0.7GBです</span></div>';
+}
+function lvNote(t) { var e = document.getElementById('lvNote'); if (e) { e.textContent = t || ''; e.hidden = !t; } }
+function appConnect(key, v) {
+  if (LV.key !== key) return;
+  liveStop();
+  if (!S.settings.live_url) { lvNote('いまは映像を見られません'); return; }
+  if (!window.RTCPeerConnection) { lvNote('このブラウザでは映像を見られません'); return; }
+  if (document.visibilityState !== 'visible') { LV.timer = setTimeout(function () { appConnect(key, v); }, 2000); return; }
+  var pc = LV.pc = new RTCPeerConnection(RTC_CONF), ms = new MediaStream(), alive = function () { return LV.key === key && LV.pc === pc; };
+  var retry = function () {
+    if (!alive()) return;
+    lvNote('映像を待っています…（自動でつなぎ直します）');
+    LV.timer = setTimeout(function () { appConnect(key, v); }, Math.min(30000, 3000 * Math.pow(1.7, LV.tries++)));
+  };
+  pc.ontrack = function (e) {
+    ms.addTrack(e.track);
+    var el = document.getElementById('lvVideo');
+    if (!alive() || !el) return;
+    if (el.srcObject !== ms) el.srcObject = ms;
+    el.muted = !LV.sound;
+    el.onplaying = function () { lvNote(''); LV.tries = 0; };
+    var pl = el.play(); if (pl) pl.catch(function () {});
+    if (e.track.kind === 'video') { e.track.onmute = function () { if (alive()) lvNote('映像が止まっています'); }; e.track.onunmute = function () { if (alive()) lvNote(''); }; }
+  };
+  pc.onconnectionstatechange = function () { if (pc.connectionState === 'failed') { clearTimeout(LV.timer); retry(); } };
+  liveCall('/view', { session: v.session, tracks: v.tracks }).then(function (d) {
+    if (!alive()) return;
+    return pc.setRemoteDescription({ type: 'offer', sdp: d.sdp }).then(function () { return pc.createAnswer(); }).then(function (a) { return pc.setLocalDescription(a); })
+      .then(function () { return liveCall('/answer', { session: d.session, sdp: pc.localDescription.sdp }); });
+  }).catch(retry);
+}
+/* 撮る側（アプリからの配信） */
+function castHtml() {
+  return '<div class="lvframe"><video id="lvVideo" playsinline autoplay muted></video><div class="lvnote" id="lvNote" hidden></div><div class="lvon" id="lvOn" hidden>● 配信中</div></div>' +
+    '<div class="lvbar"><button class="btn small" data-lv="go" id="lvGo">配信を始める</button><button class="btn small ghost" data-lv="flip">カメラを切り替える</button><button class="btn small ghost" data-lv="mic" id="lvMic"></button><button class="btn small danger" data-lv="end" id="lvEnd"></button></div>' +
+    '<div class="lvbar"><span id="lvWho"></span></div>';
+}
+function castVideo() { var el = document.getElementById('lvVideo'); if (el && CAST) { el.srcObject = CAST.stream; el.muted = true; var p = el.play(); if (p) p.catch(function () {}); } }
+function castUpdate() {
+  var on = CAST.state === 'on', g = document.getElementById('lvGo'), m = findM(CAST.mid);
+  g.hidden = CAST.state !== 'ready'; document.getElementById('lvOn').hidden = !on;
+  document.getElementById('lvMic').textContent = CAST.mic ? '🎤 音声あり' : '🔇 音声なし';
+  document.getElementById('lvEnd').textContent = castArm ? 'もう一度押すと終了' : CAST.state === 'ready' ? 'やめる' : '配信を終了';
+  document.getElementById('lvWho').textContent = (m ? P(m.team1[0]).name + ' vs ' + P(m.team2[0]).name + '　' : '') + (CAST.state === 'ready' ? 'まだ配信していません' : 'この画面を開いたままにしてください');
+  lvNote(CAST.note || (CAST.state === 'starting' ? '配信を始めています…' : CAST.state === 'retry' ? '電波が切れました。つなぎ直しています…' : ''));
+}
+function getCam(facing) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('このブラウザではカメラを使えません'));
+  return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: true })
+    .catch(function (e) { throw new Error(e && e.name === 'NotAllowedError' ? 'カメラとマイクの使用を許可してください（ブラウザの設定から変えられます）' : 'カメラを開けませんでした'); });
+}
+function castWatchCam(c) { c.stream.getVideoTracks()[0].onended = function () { if (CAST === c) { c.note = 'カメラが止まりました。「カメラを切り替える」を押してください'; castUpdate(); } }; }
+function castOpen(mid) {
+  if (VIEW_ONLY || CAST) return;
+  getCam('environment').then(function (st) {
+    if (CAST) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+    CAST = { mid: mid, state: 'ready', stream: st, pc: null, session: '', tracks: [], facing: 'environment', mic: true, note: '', tries: 0 };
+    castWatchCam(CAST); vOps = null; castArm = false; render(); window.scrollTo(0, 0);
+  }).catch(function (e) { toast(e.message || String(e), true); });
+}
+function castWake() { if (CAST && CAST.state !== 'ready' && navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').then(function (w) { if (CAST) CAST.wake = w; else w.release(); }).catch(function () {}); }
+function castPublish(c) {
+  if (CAST !== c) return;
+  if (c.pc) { c.pc.onconnectionstatechange = null; c.pc.close(); }
+  var pc = c.pc = new RTCPeerConnection(RTC_CONF), ok = function () { return CAST === c && c.pc === pc; }, first = !c.session, old = c.session, timer;
+  var failed = function (e) {
+    clearTimeout(timer);
+    if (!ok()) return;
+    if (!c.session) { pc.close(); c.pc = null; c.state = 'ready'; castUpdate(); toast('配信を始められませんでした: ' + (e && e.message ? e.message : e), true); return; }
+    c.state = 'retry'; castUpdate();
+    setTimeout(function () { if (ok()) castPublish(c); }, Math.min(20000, 2000 * Math.pow(1.6, c.tries++)));
+  };
+  var trs = c.stream.getTracks().map(function (t) {
+    return { kind: t.kind, tr: pc.addTransceiver(t, { direction: 'sendonly', sendEncodings: t.kind === 'video' ? [{ maxBitrate: 1500000 }] : undefined }) };
+  });
+  var connected = new Promise(function (res, rej) {
+    timer = setTimeout(function () { rej(new Error('中継サービスにつながりません')); }, 20000);
+    pc.onconnectionstatechange = function () { if (pc.connectionState === 'connected') { clearTimeout(timer); res(); } else if (pc.connectionState === 'failed') rej(new Error('中継サービスにつながりません')); };
+  });
+  connected.catch(function () {});
+  pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
+    return liveCall('/publish', { sdp: pc.localDescription.sdp, tracks: trs.map(function (x) { return { mid: x.tr.mid, name: x.kind }; }) });
+  }).then(function (d) {
+    if (!ok()) return;
+    return pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }).then(function () { return connected; }).then(function () {
+      if (!ok()) return;
+      return castAttach(c, d.session, old).then(function (done) {
+        if (!done) throw new Error('試合に映像を付けられませんでした');
+        if (!ok()) return;
+        c.session = d.session; c.state = 'on'; c.tries = 0; c.note = '';
+        pc.onconnectionstatechange = function () {
+          if (pc.connectionState === 'failed') failed();
+          else if (pc.connectionState === 'disconnected') { c.state = 'retry'; castUpdate(); timer = setTimeout(failed, 6000); } // 6秒待っても戻らなければつなぎ直す
+          else if (pc.connectionState === 'connected') { clearTimeout(timer); c.state = 'on'; castUpdate(); }
+        };
+        castWake(); castUpdate();
+        if (first) toast('配信を始めました');
+      });
+    });
+  }).catch(failed);
+}
+function castAttach(c, session, old) {
+  var m = findM(c.mid);
+  if (old && !(m && m.status === 'playing')) return Promise.resolve(true); // 試合と試合の間につなぎ直したとき。次の試合に付けるまで待つ
+  return act('honsenVideo', { match_id: c.mid, op: 'app', session_id: session, tracks: c.stream.getTracks().map(function (t) { return t.kind; }), old_session: old });
+}
+function castEnd() {
+  var c = CAST;
+  CAST = null; castArm = false;
+  if (c.pc) { c.pc.onconnectionstatechange = null; c.pc.close(); }
+  c.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); });
+  if (c.wake) c.wake.release().catch(function () {});
+  S.matches.concat(watchData || []).forEach(function (m) { if (m.video && m.video.kind === 'app' && m.video.session === c.session) delete m.video; }); // 終わらせた配信を、この端末で見に行かないように
+  if (c.session) act('honsenVideo', { op: 'stop', session_id: c.session }, '配信を終了しました');
+  render();
+}
+function castFlip() {
+  var c = CAST, next = c.facing === 'environment' ? 'user' : 'environment';
+  c.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); }); // iPhone は同時に2つのカメラを開けないので、先に止める
+  getCam(next).then(function (st) {
+    if (CAST !== c) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+    c.stream = st; c.facing = next; c.note = '';
+    st.getAudioTracks().forEach(function (t) { t.enabled = c.mic; });
+    castWatchCam(c); castVideo(); castUpdate();
+    if (c.pc) c.pc.getSenders().forEach(function (s, i) { var t = st.getTracks().filter(function (x) { return s.track ? x.kind === s.track.kind : i === st.getTracks().indexOf(x); })[0]; if (t) s.replaceTrack(t); });
+  }).catch(function (e) { if (CAST === c) { c.note = 'カメラが止まりました。「カメラを切り替える」を押してください'; castUpdate(); } toast(e.message || String(e), true); });
+}
+document.getElementById('liveBox').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-lv]'); if (!b) return;
+  var k = b.dataset.lv;
+  if (k === 'sound') { LV.sound = !LV.sound; var el = document.getElementById('lvVideo'); el.muted = !LV.sound; b.textContent = LV.sound ? '🔊 音を消す' : '🔇 音を出す'; var pl = el.play(); if (pl) pl.catch(function () {}); return; }
+  if (!CAST) return;
+  if (k === 'go') { CAST.state = 'starting'; castUpdate(); castPublish(CAST); }
+  else if (k === 'flip') castFlip();
+  else if (k === 'mic') { CAST.mic = !CAST.mic; CAST.stream.getAudioTracks().forEach(function (t) { t.enabled = CAST.mic; }); castUpdate(); }
+  else if (k === 'end') { if (CAST.state !== 'ready' && !castArm) { castArm = true; castUpdate(); setTimeout(function () { castArm = false; if (CAST) castUpdate(); }, 4000); return; } castEnd(); }
+});
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') castWake(); });
+window.addEventListener('beforeunload', function (e) { if (CAST && CAST.state !== 'ready') { e.preventDefault(); e.returnValue = ''; } });
+
+/* 試合に映像を付ける欄（参加者用だけ） */
+function overlayUrl(mid) { return API_URL ? location.href.split(/[?#]/)[0].replace(/[^\/]*$/, '') + 'watch/?overlay=' + encodeURIComponent(mid || 'auto') : ''; }
+function copyRow(url) { return '<div class="row lvcopy"><input type="text" readonly value="' + esc(url) + '" aria-label="配信用スコア画面のURL"><button class="btn small ghost" data-vcopy="' + esc(url) + '">コピー</button><a class="btn small ghost" href="' + esc(url) + '" target="_blank" rel="noopener">見てみる</a></div>'; }
+function prevVideoMatch(m) { // 直前に始めた、映像の付いている試合（続けて配信する日のため）
+  return S.matches.filter(function (x) { return x.id !== m.id && x.video && Number(x.started_at) <= Number(m.started_at) && Number(m.started_at) - Number(x.started_at) < 12 * 3600000 && (x.video.kind !== 'app' || m.status === 'playing'); })
+    .sort(function (a, b) { return b.started_at - a.started_at; })[0];
+}
+function nextOnAir(m) { // 続けて配信しているとき、同じ映像で始まった次の試合
+  var v = m.video;
+  return v && S.matches.filter(function (x) { return x.status === 'playing' && x.id !== m.id && x.video && x.video.kind === v.kind && (v.kind === 'app' ? x.video.session === v.session : x.video.id === v.id); })[0];
+}
+function videoOps(m) {
+  if (VIEW_ONLY) return '';
+  var v = liveVideoOf(m), live = m.status === 'playing', o = vOps && vOps.mid === m.id ? vOps : null;
+  var h = '<div class="match ops" id="videoOps"><h3>' + (live ? 'ライブ配信' : '録画') + '</h3>';
+  if (!o) {
+    h += '<p class="muted">' + (!v ? (live ? 'この試合の映像を、観戦画面で見られるようにします。' : 'YouTubeの録画を、スコア表と一緒に見られるようにします。') : v.kind === 'app' ? 'アプリからの配信を付けています。' : v.show === 'link' ? '「ライブを見る」ボタンを付けています。' : 'YouTubeの映像を付けています。') + '</p><div class="row">';
+    if (CAST && CAST.session && live && !(v && v.session === CAST.session)) h += '<button class="btn small" data-vcast="' + esc(m.id) + '">いまの配信をこの試合に付ける</button>';
+    var pm = !v && !CAST && prevVideoMatch(m);
+    if (pm) h += '<button class="btn small" data-vcopyfrom="' + esc(pm.id) + '" data-mid="' + esc(m.id) + '">前の試合と同じ配信を使う</button>';
+    h += '<button class="btn small ghost" data-vopen="' + esc(m.id) + '">' + (v ? '映像を差し替える' : '映像を付ける') + '</button>';
+    if (v) h += '<button class="btn small danger" data-vclear="' + esc(m.id) + '">映像を外す</button>';
+    return h + '</div></div>';
+  }
+  var pick = function (k, t, s) { return '<button class="lvpick' + (o.kind === k ? ' on' : '') + '" data-vkind="' + k + '"><b>' + t + '</b><small>' + s + '</small></button>'; };
+  h += '<div class="lvpicks">' + pick('embed', 'YouTubeをアプリの中に出す', 'チャンネルの「上級者向け機能」が必要です') +
+    pick('link', live ? '点数入りのYouTubeをボタンで開く' : 'YouTubeをボタンで開く', live ? '配信用スコア画面を映像に重ねて配信します' : 'アプリの中で再生できないときに使います') +
+    (live ? pick('app', 'このスマホで撮って直接配信する', 'YouTubeは使いません。録画は残りません') : '') + '</div>';
+  if (o.kind === 'app') h += !S.settings.live_url ? '<div class="warnbox">まだ使えません。運営メニューの「ライブ配信」で受付のURLを設定してください。</div>'
+    : CAST ? '<div class="warnbox">この端末はすでにカメラを開いています。</div>' : '<p class="muted">点数を入力するスマホとは別のスマホを使ってください。</p><button class="btn small" data-vcam="' + esc(m.id) + '">カメラを開く</button>';
+  if (o.kind === 'link' && live && overlayUrl(m.id)) h += '<p class="muted">先に、このURLを配信アプリ（PRISM Live Studio の Webウィジェット、OBS のブラウザソースなど）に入れて、映像に重ねてください。</p>' + copyRow(overlayUrl(m.id));
+  if (o.kind === 'embed' || o.kind === 'link') h += '<label class="muted" for="vUrl">YouTubeの配信のURL</label><div class="row lvcopy"><input type="text" inputmode="url" id="vUrl" placeholder="https://youtube.com/live/…" value="' + esc(o.url) + '"><button class="btn small" data-vsave="' + esc(m.id) + '">付ける</button></div>';
+  return h + '<div style="margin-top:8px"><button class="btn small ghost" data-vclose="1">閉じる</button></div></div>';
+}
+function videoSend(payload, msg) { // 観戦画面は watchData を見ているので、送ったあと取り直す
+  return act('honsenVideo', payload, msg).then(function (r) {
+    if (!r) return null;
+    vOps = null; if (watchData) { var m = findM(watchData.id); if (m) watchData.video = m.video; }
+    render(); return r;
+  });
+}
+function copyText(t) {
+  var ng = function () { toast('コピーできませんでした。URLを長押ししてコピーしてください', true); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { toast('コピーしました'); }, ng); else ng();
+}
+document.getElementById('main').addEventListener('input', function (e) { if (e.target.id === 'vUrl' && vOps) vOps.url = e.target.value; });
+document.getElementById('main').addEventListener('click', function (e) {
+  var t = e.target.closest('[data-vopen],[data-vclose],[data-vkind],[data-vsave],[data-vclear],[data-vcopyfrom],[data-vcast],[data-vcam],[data-vcopy],#liveUrlSave');
+  if (!t) return;
+  var d = t.dataset;
+  if (d.vopen) { vOps = { mid: d.vopen, kind: null, url: '' }; render(); }
+  else if (d.vclose) { vOps = null; render(); }
+  else if (d.vkind) { vOps.kind = d.vkind; render(); }
+  else if (d.vcopy) copyText(d.vcopy);
+  else if (d.vcam) castOpen(d.vcam);
+  else if (d.vsave) { t.disabled = true; videoSend({ match_id: d.vsave, op: 'youtube', url: vOps.url, show: vOps.kind }, '映像を付けました').then(function (r) { if (!r) render(); }); }
+  else if (d.vclear) { if (!d.sure) { d.sure = 1; t.textContent = 'もう一度押すと外す'; return; } videoSend({ match_id: d.vclear, op: 'clear' }, '映像を外しました'); }
+  else if (d.vcopyfrom) { t.disabled = true; videoSend({ match_id: d.mid, op: 'copy', from: d.vcopyfrom }, '映像を付けました').then(function (r) { if (!r) render(); }); }
+  else if (d.vcast) { t.disabled = true; CAST.mid = d.vcast; castAttach(CAST, CAST.session, '').then(function (r) { if (r) { if (watchData) { var m = findM(watchData.id); if (m) watchData.video = m.video; } toast('映像を付けました'); } render(); }); }
+  else if (t.id === 'liveUrlSave') {
+    var u = document.getElementById('liveUrl').value.trim(); t.disabled = true;
+    act('honsenAdmin', { admin_key: adminKey, op: 'liveUrl', url: u }).then(function (r) {
+      if (!r) { render(); return; }
+      if (!u) { toast('受付のURLを消しました'); return; }
+      liveCall('/check').then(function () { toast('保存しました。受付につながりました'); }).catch(function (er) { toast('保存しましたが、つながりません: ' + (er.message || er), true); });
+    });
+  }
+});
+function adminLive() {
+  var h = '<div class="card"><h2>ライブ配信</h2>';
+  if (overlayUrl()) h += '<p class="muted" style="margin-top:0">配信用スコア画面のURLです。いま行っている試合の点数に自動で切り替わるので、配信アプリに一度入れれば続けて使えます。同時に2試合あるときは、試合ごとのURL（観戦画面の「映像を付ける」）を使ってください。</p>' + copyRow(overlayUrl());
+  return h + '<p class="muted">アプリから直接配信するときの受付（Cloudflare Worker）のURLです。空欄なら直接配信は使えません。</p><div class="row lvcopy"><input type="text" inputmode="url" id="liveUrl" placeholder="https://….workers.dev" value="' + esc(S.settings.live_url || '') + '"><button class="btn small" id="liveUrlSave">保存して確認</button></div></div>';
+}
+
+/* 配信用スコア画面（…/watch/?overlay=auto または ?overlay=試合ID）。配信アプリで映像に重ねる。背景は透明 */
+var OVERLAY = (/[?&]overlay=([\w-]+)/.exec(location.search) || [])[1] || '';
+var ovId = '', ovLook = 0;
+function ovHtml(m) {
+  if (!m) return '';
+  var st = molkkyReplay(engineOf(m), m.throws || []), done = m.status === 'done' || st.finished, last = st.legScores[st.legScores.length - 1];
+  var sc = done && last ? last : st.scores;
+  var side = function (t) { return '<div class="ovs t' + t + (st.nextTeam === t ? ' turn' : '') + '"><span class="ovn">' + TN(m, t) + '</span><span class="ovst">' + stars(st.legsWon[t - 1]) + '</span><b>' + sc[t - 1] + '</b></div>'; };
+  var ms = st.nextTeam ? st.misses[st.nextTeam - 1] : 0;
+  return '<div class="ovrow">' + side(1) + side(2) + '</div><div class="ovinfo">' + (done ? '試合終了　' + TN(m, m.winner || st.winner) + 'の勝ち（' + st.legsWon[0] + '-' + st.legsWon[1] + '）'
+    : st.leg + 'セット目　' + (st.nextTeam ? '次: ' + TN(m, st.nextTeam) + '　あと' + (50 - st.scores[st.nextTeam - 1]) + '点' + (ms ? '　ミス' + ms : '') : '準備中')) + '</div>';
+}
+function ovPoll() {
+  var again = function (ms) { setTimeout(ovPoll, ms); }, pick = function () {
+    ovLook = Date.now();
+    return call('honsen').then(function (d) {
+      S = d;
+      if (OVERLAY !== 'auto') { ovId = OVERLAY; return; }
+      var p = S.matches.filter(function (m) { return m.status === 'playing'; }).sort(function (a, b) { return b.started_at - a.started_at; })[0];
+      if (p) ovId = p.id;
+    });
+  };
+  (S && ovId ? Promise.resolve() : pick()).then(function () {
+    if (!ovId) { again(8000); return; }
+    return call('honsenWatch', { match_id: ovId }).then(function (d) {
+      document.getElementById('ov').innerHTML = d.match.status === 'void' ? '' : ovHtml(d.match);
+      if (d.match.status === 'playing') { again(3000); return; }
+      if (OVERLAY !== 'auto') { again(15000); return; }
+      return pick().then(function () { again(8000); }); // 終わったら次の試合を探す。始まるまでは結果を出したままにする
+    });
+  }).catch(function () { again(5000); }); // 通信が切れても、最後の点数を出したままにする
 }
 
 /* ---- 1投ごとのスコア入力（予選アプリと同じ動き） ---- */
@@ -1777,7 +2106,7 @@ function viewAdmin() {
     h += '<div class="adminrow"><div class="who">' + names(m.team1) + ' ' + m.legs1 + '-' + m.legs2 + ' ' + names(m.team2) + ' <span class="muted">' + stageLabel(card(m.card_id)) + '・' + fmt(m.started_at) + '</span></div><button class="btn small danger" data-hop="void" data-mid="' + esc(m.id) + '">無効にする</button></div>';
   });
   h += '<p class="muted" style="font-size:12px;margin:8px 0 0">期間（league_start_at・league_end_at・title_start_at・title_end_at）は settings シートで変えられます。</p></div>';
-  return h;
+  return h + adminLive();
 }
 
 /* ---- イベント ---- */
@@ -1859,8 +2188,9 @@ if (VIEW_ONLY) {
   document.getElementById('viewBanner').hidden = false;
   var sb = document.querySelector('#tabs [data-tab=sched]'); sb.parentNode.removeChild(sb); // 観戦用ページには日程タブを出さない
 }
-load();
+if (OVERLAY && VIEW_ONLY) { document.documentElement.classList.add('overlay'); ovPoll(); } else load();
 setInterval(function () {
+  if (OVERLAY && VIEW_ONLY) return;
   if (document.visibilityState !== 'visible' || syncing) return;
   if (scoringId && LC[scoringId] && LC[scoringId].ver > LC[scoringId].sentVer) { queueSync(true); return; }
   if (scoringId || startCard || tab === 'admin' || document.activeElement.matches('input,select')) return;

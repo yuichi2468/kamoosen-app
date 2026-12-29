@@ -10,6 +10,7 @@
 | `Code.gs` | Apps Script 本体（レート計算、記録の受付、シートの読み書き） |
 | `index.html` | アプリ画面（予選） |
 | `honsen.html` | 本戦（順位戦・タイトル戦）の画面 |
+| `cloudflare/live-worker.js` | アプリから直接配信するときの受付（Cloudflare Worker に貼り付ける） |
 | `appsscript.json` | Apps Script の設定（タイムゾーン: 日本） |
 | `players_template.csv` | 選手一覧の入力例 |
 | `engine.js` | 1投ごとの点数計算（Code.gs・index.html・honsen.html に埋め込み済み。設置には不要） |
@@ -117,6 +118,28 @@ GitHub Actions の Secrets に `GAS_DEPLOYMENT_ID` が入っていることが�
 | `honsen_seeds` | 予選順位の並び（選手IDのカンマ区切り。空欄なら予選の結果から自動。鴨王は参考合計の位置、同じ値なら鴨王が上） |
 | `league_advance` / `title_wins` | タイトル戦へ進む人数（2）・優勝に必要な勝ち数（3） |
 
+### 本戦のライブ配信
+
+試合の観戦画面を開き、「ライブ配信 > 映像を付ける」から方法を選びます。設計は `docs/ライブ配信_設計書.md`。
+
+**① YouTubeをアプリの中に出す**
+1. YouTube Studio の「設定 > チャンネル > 機能の利用資格」で「上級者向け機能」を有効にする
+2. 配信の設定で「埋め込みを許可」をオンにする
+3. 配信を始め、そのURLを試合に貼る
+
+**② 点数入りのYouTubeをボタンで開く**
+1. 運営メニューの「ライブ配信」にある配信用スコア画面のURLをコピーする
+2. 配信アプリ（PRISM Live Studio の Webウィジェット、OBS のブラウザソース）にURLを入れ、映像に重ねる
+3. 配信を始め、YouTubeのURLを試合に貼る
+
+**③ アプリから直接配信する（最初の1回だけ準備）**
+1. Cloudflare の管理画面の「Realtime > Serverless SFU」でアプリを作り、App ID と App Secret を控える
+2. 「Workers & Pages」で Worker を作り、`cloudflare/live-worker.js` の中身を貼り付けて公開する
+3. Worker の設定の「変数とシークレット」に `APP_ID` と `APP_SECRET` を入れる（`APP_SECRET` は種類を「シークレット」にする）
+4. 運営メニューの「ライブ配信」に Worker のURL（`https://….workers.dev`）を入れ、「保存して確認」を押す
+
+App Secret と YouTube のストリームキーは、スプレッドシートやチャットに書かないでください。
+
 ## 4. 当日の使い方
 
 **参加者**
@@ -200,6 +223,7 @@ node test/ui-test.js       # 画面をブラウザで操作して確認（Playwr
 node test/sched-ui-test.js # 日程タブをブラウザで操作して確認（Playwright が必要）
 node test/rank-filter-test.js # レート推移の日ごとの増減・絞り込みの入力・ランキングの並び替え（Playwright が必要）
 node test/honsen-ui-test.js # 本戦（順位戦・タイトル戦）の画面をブラウザで操作して確認（Playwright が必要）
+node test/live-ui-test.js # ライブ配信の画面をブラウザで操作して確認（Playwright が必要）
 ```
 
 ## よくある質問
