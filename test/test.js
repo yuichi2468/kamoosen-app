@@ -1222,6 +1222,38 @@ t('順位: すべて同じなら予選順位', () => {
     eq(g.api('honsenWatch', { match_id: id }).data.match.video || null, null);
     eq(on(true).data.matches[0].video.id, 'dQw4w9WgXcQ'); // オフにしても情報は残る
   });
+  t('デモプレイ: 本番のシートを何も変えずに、タイトル戦を最後まで進められる', () => {
+    const g = mkH();
+    g.api('honsenAdmin', { admin_key: 'k', op: 'cards' });
+    const live = g.api('honsenStart', { card_id: 'L1', first_team: 1, device: 'd1' }).data.started; // 本番で試合中
+    const snap = () => JSON.stringify(Object.keys(g.__sheets).filter(k => !/^demo_/.test(k)).map(k => [k, g.__sheets[k].data]));
+    const before = snap(), D = (a, p) => g.api(a, Object.assign({ demo: true, device: 'x' }, p));
+    let r = D('honsen');
+    eq(r.data.title, null); eq(r.data.demo_default.length, 2);
+    eq(!!g.__sheets.demo_honsen_cards, false); // 見ただけではシートを作らない
+    eq(g.api('honsenDemo', { p1: 'p1', p2: 'p2' }).ok, false); // demo の印がなければ動かない
+    eq(D('honsenDemo', { p1: 'p1', p2: 'p1' }).ok, false);
+    eq(D('honsenDemo', { p1: 'p1', p2: 'nai' }).ok, false);
+    r = D('honsenDemo', { p1: 'p2', p2: 'p1' });
+    eq(r.ok, true, r.error); eq([r.data.title.p1, r.data.title.p2, r.data.matches.length], ['p2', 'p1', 0]);
+    eq(D('honsenAdmin', { admin_key: 'k', op: 'liveOn', on: true }).ok, false);
+    let first = 1, id;
+    ['T1', 'T2', 'T3'].forEach(c => {
+      r = D('honsenStart', { card_id: c, first_team: 1 }); eq(r.ok, true, r.error); id = r.data.started;
+      eq(id[0], 'D');
+      eq(D('honsenVideo', { match_id: id, op: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ' }).ok, true);
+      // 毎試合 p1 の側が勝つ（先攻は交互）
+      r = D('honsenSync', { match_id: id, throws: [].concat(legW(first === 1), legW(first !== 1)), leg3_first: null, leg_orders: [], base_rev: 0 });
+      eq(r.ok, true, r.error); first = 3 - first;
+    });
+    eq(D('honsen').data.title.champion, 'p2');
+    eq(g.api('honsenWatch', { match_id: id }).ok, false); // 本番からはデモの試合が見えない
+    eq(D('honsenWatch', { match_id: live }).ok, false);
+    eq(D('honsenDemo', { p1: 'p1', p2: 'p3' }).data.matches.length, 0); // やり直すと空になる
+    eq(snap(), before); // 本番のシート（log も）は1文字も変わらない
+    eq(g.api('honsen', {}).data.matches.map(m => m.id), [live]);
+    eq(g.api('honsenCancel', { match_id: live, device: 'd1' }).ok, true); // デモのあとも本番の書き込みは本番のシートへ
+  });
   t('ライブ配信: 受付の URL は運営だけが変えられる', () => {
     const g = mkH();
     g.api('honsenAdmin', { admin_key: 'k', op: 'liveOn', on: true });

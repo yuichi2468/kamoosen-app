@@ -118,6 +118,10 @@ GitHub Actions の Secrets に `GAS_DEPLOYMENT_ID` が入っていることが�
 | `honsen_seeds` | 予選順位の並び（選手IDのカンマ区切り。空欄なら予選の結果から自動。鴨王は参考合計の位置、同じ値なら鴨王が上） |
 | `league_advance` / `title_wins` | タイトル戦へ進む人数（2）・優勝に必要な勝ち数（3） |
 
+### タイトル戦のデモプレイ
+
+`…/honsen/?demo=1` を開くと、タイトル戦を練習できます。記録は `demo_` で始まる別のシートに入り、本番の記録には影響しません。URLは運営メニューの「デモプレイ」からもコピーできます。設計は `docs/タイトル戦デモ_設計書.md`。
+
 ### 本戦のライブ配信
 
 はじめはオフです。運営メニューの「ライブ配信」で「オンにする」を押すと、全員の画面で使えるようになります（いつでもオフに戻せます）。
@@ -225,6 +229,7 @@ node test/ui-test.js       # 画面をブラウザで操作して確認（Playwr
 node test/sched-ui-test.js # 日程タブをブラウザで操作して確認（Playwright が必要）
 node test/rank-filter-test.js # レート推移の日ごとの増減・絞り込みの入力・ランキングの並び替え（Playwright が必要）
 node test/honsen-ui-test.js # 本戦（順位戦・タイトル戦）の画面をブラウザで操作して確認（Playwright が必要）
+node test/demo-ui-test.js # デモプレイの画面をブラウザで操作して確認（Playwright が必要）
 node test/live-ui-test.js # ライブ配信の画面をブラウザで操作して確認（Playwright が必要）
 ```
 

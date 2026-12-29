@@ -582,6 +582,13 @@ body.haslive nav { position: static; }
 .lvpick small { color: var(--muted); font-size: 12px; }
 .lvcopy input { flex: 1 1 180px; min-width: 0; font-size: 16px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
 body.scoring #liveBox .lvframe { max-height: 18vh; }
+/* デモプレイ */
+nav button[hidden] { display: none; }
+body.demo header { background: #a34a08; }
+body.demo .viewbanner { background: #ffedd5; color: #7c2d12; font-weight: 700; font-size: 13px; }
+.demosel { display: block; margin: 8px 0; }
+.demosel span { display: block; font-size: 13px; }
+.demosel select { width: 100%; font-size: 16px; }
 /* 配信用スコア画面 */
 #ov { display: none; }
 html.overlay, html.overlay body { background: transparent; color-scheme: normal; }
@@ -648,9 +655,12 @@ var syncing = false, syncTimer = null, startSending = 0;
 
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 
+/* デモプレイ（…/honsen/?demo=1、見る側は …/honsen/watch/?demo=1）。サーバーは本番と別のシートに記録する */
+var DEMO = /[?&]demo=1(&|$)/.test(location.search);
 var VIEW_READ = { honsen: 1, honsenWatch: 1, honsenThrows: 1, schedule: 1 };
 function call(action, payload) {
   payload = payload || {};
+  if (DEMO) { if (!/^honsen/.test(action)) return Promise.reject(new Error('デモでは使えません')); payload = Object.assign({}, payload, { demo: true }); }
   if (VIEW_ONLY && !VIEW_READ[action]) return Promise.reject(new Error('観戦用のページでは記録できません'));
   if (window.google && google.script && google.script.run) {
     return new Promise(function (res, rej) {
@@ -831,6 +841,7 @@ function render() {
   var s = S.settings, ph = phase();
   var left = function (t) { var h = Math.floor((t - nowT()) / 3600000); return '残り ' + Math.floor(h / 24) + '日' + (h % 24) + '時間'; };
   document.getElementById('period').textContent =
+    DEMO && !S.title ? 'タイトル戦の練習' :
     ph === 'league_before' ? '順位戦 ' + fmt(s.league_start_at) + ' 開始' :
     ph === 'league' ? '順位戦 〜' + fmt(s.league_end_at) + '（' + left(s.league_end_at) + '）' :
     ph === 'league_end' ? '順位戦の試合開始は締切済み' :
@@ -977,6 +988,7 @@ function viewStart() {
 function viewTitle() {
   if (startCard) return viewStart();
   var T = S.title;
+  if (DEMO && (!T || demoSel)) return demoSetup();
   if (!T) {
     var adv = S.settings.league_advance, top = S.standings.slice(0, adv);
     return '<div class="card"><h2>タイトル戦</h2><p>順位戦の上位' + adv + '名が、2先の試合を' + (S.settings.title_wins * 2 - 1) + '番勝負で戦い、先に' + S.settings.title_wins + '勝した人が優勝です。</p>' +
@@ -1003,7 +1015,7 @@ function viewTitle() {
     if (!VIEW_ONLY && T.next_card === c.card_id && c.status === 'open') h += '<div style="margin-top:8px"><button class="btn small" data-start="' + esc(c.card_id) + '"' + (titleOpenNow() ? '' : ' disabled') + '>第' + c.game_no + '試合を始める</button></div>';
     h += '</div>';
   });
-  return h + '<p class="muted" style="font-size:12px;margin:6px 0 0">1試合目はドローショットで先攻を決め、4試合目までは交互に先攻します。5試合目は順位戦1位の側が先攻です。</p></div>';
+  return h + '<p class="muted" style="font-size:12px;margin:6px 0 0">1試合目はドローショットで先攻を決め、4試合目までは交互に先攻します。5試合目は順位戦1位の側が先攻です。</p></div>' + (DEMO && !VIEW_ONLY ? demoTools() : '');
 }
 
 /* ---- 履歴 ---- */
@@ -1312,7 +1324,7 @@ document.addEventListener('visibilitychange', function () { if (document.visibil
 window.addEventListener('beforeunload', function (e) { if (CAST && CAST.state !== 'ready') { e.preventDefault(); e.returnValue = ''; } });
 
 /* 試合に映像を付ける欄（参加者用だけ） */
-function overlayUrl(mid) { return API_URL ? location.href.split(/[?#]/)[0].replace(/[^\/]*$/, '') + 'watch/?overlay=' + encodeURIComponent(mid || 'auto') : ''; }
+function overlayUrl(mid) { return API_URL ? location.href.split(/[?#]/)[0].replace(/[^\/]*$/, '') + 'watch/?' + (DEMO ? 'demo=1&' : '') + 'overlay=' + encodeURIComponent(mid || 'auto') : ''; }
 function copyRow(url) { return '<div class="row lvcopy"><input type="text" readonly value="' + esc(url) + '" aria-label="配信用スコア画面のURL"><button class="btn small ghost" data-vcopy="' + esc(url) + '">コピー</button><a class="btn small ghost" href="' + esc(url) + '" target="_blank" rel="noopener">見てみる</a></div>'; }
 function prevVideoMatch(m) { // 直前に始めた、映像の付いている試合（続けて配信する日のため）
   return S.matches.filter(function (x) { return x.id !== m.id && x.video && Number(x.started_at) <= Number(m.started_at) && Number(m.started_at) - Number(x.started_at) < 12 * 3600000 && (x.video.kind !== 'app' || m.status === 'playing'); })
@@ -1387,6 +1399,44 @@ function adminLive() {
   if (overlayUrl()) h += '<p class="muted">配信用スコア画面のURLです。いま行っている試合の点数に自動で切り替わるので、配信アプリに一度入れれば続けて使えます。同時に2試合あるときは、試合ごとのURL（観戦画面の「映像を付ける」）を使ってください。</p>' + copyRow(overlayUrl());
   return h + '<p class="muted">アプリから直接配信するときの受付（Cloudflare Worker）のURLです。空欄なら直接配信は使えません。</p><div class="row lvcopy"><input type="text" inputmode="url" id="liveUrl" placeholder="https://….workers.dev" value="' + esc(S.settings.live_url || '') + '"><button class="btn small" id="liveUrlSave">保存して確認</button></div></div>';
 }
+
+/* ---- デモプレイ ---- */
+var demoSel = null; // 対戦する2人を選んでいるとき [id, id]
+function demoUrl(watch) { return location.href.split(/[?#]/)[0].replace(/[^\/]*$/, '') + (watch ? 'watch/' : '') + '?demo=1'; }
+function demoSetup() {
+  if (VIEW_ONLY) return '<div class="card"><h2>デモプレイ</h2><p class="muted" style="margin:0">デモはまだ始まっていません。</p></div>';
+  if (!demoSel) demoSel = (S.demo_default || []).slice();
+  var sel = function (i, label) {
+    return '<label class="demosel"><span class="muted">' + label + '</span><select data-demosel="' + i + '"><option value="">選んでください</option>' + S.players.map(function (p) { return '<option value="' + esc(p.id) + '"' + (demoSel[i] === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></label>';
+  };
+  var ok = demoSel[0] && demoSel[1] && demoSel[0] !== demoSel[1];
+  return '<div class="card"><h2>デモプレイを始める</h2><p class="muted" style="margin-top:0">タイトル戦と同じ流れで、' + (S.settings.title_wins * 2 - 1) + '番勝負を練習できます。本番の記録には影響しません。</p>' + sel(0, '順位戦1位の役') + sel(1, '順位戦2位の役') +
+    (S.title ? '<div class="warnbox">始めると、いまのデモの記録は消えます。</div>' : '') +
+    '<div class="row" style="margin-top:10px"><button class="btn" data-demogo="1"' + (ok ? '' : ' disabled') + '>この2人で始める</button>' + (S.title ? '<button class="btn ghost" data-demono="1">やめる</button>' : '') + '</div></div>';
+}
+function demoTools() {
+  return '<div class="card"><h2>デモの操作</h2><button class="btn small ghost" data-demonew="1">はじめからやり直す・2人を変える</button>' +
+    (API_URL ? '<p class="muted">ほかのスマホで観戦を試すときは、このURLを開きます。</p>' + copyRow(demoUrl(true)) : '') +
+    '<p class="muted" style="font-size:12px;margin:8px 0 0">デモは全員で1つです。ほかの人が使っているときは、やり直さないでください。</p></div>';
+}
+function demoFill() { // このセットの終わりまで、適当な点数を自動で入れる
+  var loc = LC[scoringId], m = findM(scoringId), st = molkkyReplay(engineOf(m, loc), loc.throws), leg = st.leg;
+  for (var i = 0; i < 300 && !st.finished && !st.needSetup && st.leg === leg && !st.error; i++) {
+    var rest = 50 - st.scores[st.nextTeam - 1];
+    loc.throws.push(Math.random() < .15 ? { kind: 'miss' } : { kind: 'normal', points: rest <= 12 && Math.random() < .5 ? rest : 1 + Math.floor(Math.random() * 12) });
+    st = molkkyReplay(engineOf(m, loc), loc.throws);
+  }
+  changed();
+}
+document.getElementById('main').addEventListener('change', function (e) { var i = e.target.dataset.demosel; if (i !== undefined) { demoSel[i] = e.target.value; e.target.blur(); render(); } });
+document.getElementById('main').addEventListener('click', function (e) {
+  var t = e.target.closest('[data-demogo],[data-demono],[data-demonew],[data-demofill]'); if (!t || !DEMO) return;
+  var d = t.dataset;
+  if (d.demonew) { demoSel = [S.title.p1, S.title.p2]; render(); window.scrollTo(0, 0); }
+  else if (d.demono) { demoSel = null; render(); }
+  else if (d.demofill) demoFill();
+  else { t.disabled = true; act('honsenDemo', { p1: demoSel[0], p2: demoSel[1] }, 'デモを始めました').then(function (r) { if (r) { demoSel = null; histTbl = {}; } render(); }); }
+});
 
 /* 配信用スコア画面（…/watch/?overlay=auto または ?overlay=試合ID）。配信アプリで映像に重ねる。背景は透明 */
 var OVERLAY = (/[?&]overlay=([\w-]+)/.exec(location.search) || [])[1] || '';
@@ -1528,6 +1578,7 @@ function viewScoring() {
     h += '<div class="points">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (pt) { return '<button data-pt="' + pt + '" class="' + (loc.selPt === pt ? 'on' : '') + '">' + pt + '</button>'; }).join('') + '</div>';
     h += '<div class="keys throwkeys"><button class="btn ghost" id="undoThrow"' + (loc.throws.length ? '' : ' disabled') + '>1投戻す</button>' +
       '<button class="btn' + (loc.selPt ? '' : ' nopt') + '" id="okThrow">' + (loc.selPt ? '確定（' + loc.selPt + '点）' : '確定（ミス）') + '</button></div>';
+    if (DEMO) h += '<p style="text-align:center"><button class="btn small ghost" data-demofill="1">デモ用: このセットの終わりまで自動で入れる</button></p>';
   }
   if (st.log.length && st.finished) h += scoreTablesAll(st, m);
   else if (st.log.length) h += liveTables(st, m, mid, loc.throws.length);
@@ -2110,7 +2161,7 @@ function viewAdmin() {
     h += '<div class="adminrow"><div class="who">' + names(m.team1) + ' ' + m.legs1 + '-' + m.legs2 + ' ' + names(m.team2) + ' <span class="muted">' + stageLabel(card(m.card_id)) + '・' + fmt(m.started_at) + '</span></div><button class="btn small danger" data-hop="void" data-mid="' + esc(m.id) + '">無効にする</button></div>';
   });
   h += '<p class="muted" style="font-size:12px;margin:8px 0 0">期間（league_start_at・league_end_at・title_start_at・title_end_at）は settings シートで変えられます。</p></div>';
-  return h + adminLive();
+  return h + adminLive() + (API_URL ? '<div class="card"><h2>デモプレイ</h2><p class="muted" style="margin-top:0">タイトル戦を練習できる画面です。本番の記録には影響しません。ライブ配信も試せます。</p>' + copyRow(demoUrl()) + '</div>' : '');
 }
 
 /* ---- イベント ---- */
@@ -2191,6 +2242,15 @@ if (VIEW_ONLY) {
   document.querySelector('header .hrow').style.display = 'none';
   document.getElementById('viewBanner').hidden = false;
   var sb = document.querySelector('#tabs [data-tab=sched]'); sb.parentNode.removeChild(sb); // 観戦用ページには日程タブを出さない
+}
+if (DEMO) {
+  document.body.classList.add('demo');
+  document.title = '【デモ】' + document.title;
+  document.querySelector('header h1').textContent = '【デモ】タイトル戦の練習';
+  document.querySelector('header .hrow').style.display = 'none';
+  var vb = document.getElementById('viewBanner'); vb.hidden = false; vb.textContent = 'デモ（練習用）です。ここでの記録は本番に残りません';
+  ['rank', 'play', 'sched'].forEach(function (k) { var b = document.querySelector('#tabs [data-tab=' + k + ']'); if (b) b.hidden = true; });
+  tab = 'title';
 }
 if (OVERLAY && VIEW_ONLY) { document.documentElement.classList.add('overlay'); ovPoll(); } else load();
 setInterval(function () {
