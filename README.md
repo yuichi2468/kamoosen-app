@@ -138,7 +138,10 @@ GitHub Actions の Secrets に `GAS_DEPLOYMENT_ID` が入っていることが�
 2. 配信アプリ（PRISM Live Studio の Webウィジェット、OBS のブラウザソース）にURLを入れ、映像に重ねる
 3. 配信を始め、YouTubeのURLを試合に貼る
 
-**③ アプリから直接配信する（最初の1回だけ準備）**
+**③ アプリから直接配信する**
+
+準備なしでも使えます（スマホどうしを直接つなぐ。見られるのは3台まで。同じWi-Fiでないと、つながらないことがあります）。多くの人に見せるときは、最初の1回だけ次の準備をします。
+
 1. Cloudflare の管理画面の「Realtime > Serverless SFU」でアプリを作り、App ID と App Secret を控える
 2. 「Workers & Pages」で Worker を作り、`cloudflare/live-worker.js` の中身を貼り付けて公開する
 3. Worker の設定の「変数とシークレット」に `APP_ID` と `APP_SECRET` を入れる（`APP_SECRET` は種類を「シークレット」にする）

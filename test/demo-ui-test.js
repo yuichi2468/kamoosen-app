@@ -21,8 +21,8 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'honsen.html'), 'utf8').
     r.end(q.url.startsWith('/honsen/watch/') ? html.replace(/^var VIEW_ONLY = false;/m, 'var VIEW_ONLY = true;') : html);
   }); });
   await new Promise(r => server.listen(0, r));
-  const base = 'http://localhost:' + server.address().port, browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const base = 'http://localhost:' + server.address().port, browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: ['camera', 'microphone'] });
   await ctx.route(/youtube\.com/, r => r.fulfill({ contentType: 'text/html', body: 'yt' }));
   const errors = [], open = async u => { const p = await ctx.newPage(); p.on('pageerror', e => errors.push(u + ': ' + e.message)); await p.goto(base + u); return p; };
   const shot = (p, n) => p.screenshot({ path: path.join(out, n + '.png') });
@@ -61,6 +61,24 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'honsen.html'), 'utf8').
   await p.click('nav [data-tab=log]'); await p.click('.match.tap[data-sct]'); await p.waitForSelector('.sct');
   await p.click('nav [data-tab=title]'); await p.click('[data-demonew]'); await p.click('[data-demogo]');
   await p.waitForFunction(() => S.matches.length === 0 && !document.querySelector('.champ'));
+  // 映像配信: 中継サービスの準備がなくても、撮る端末から見る端末へ映像が届く
+  await p.locator('[data-democam]').scrollIntoViewIfNeeded(); await shot(p, '4_video_guide');
+  await p.click('[data-democam]'); await p.waitForSelector('#lvGo'); await p.click('#lvGo');
+  await p.waitForFunction(() => CAST.state === 'on');
+  await v.click('#watchBack').catch(() => {}); await v.click('#reloadBtn'); await v.click('.game[data-watch]');
+  const playing = q => q.waitForFunction(() => { const e = document.getElementById('lvVideo'); return e && e.videoWidth > 0 && e.currentTime > .5 && document.getElementById('lvNote').hidden; }, null, { timeout: 40000 });
+  await playing(v);
+  await p.waitForFunction(() => /見ている端末: 1台/.test(document.getElementById('lvWho').textContent), null, { timeout: 10000 });
+  await p.evaluate(() => scrollTo(0, 0)); await v.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(2600);
+  await shot(p, '5_cast'); await shot(v, '6_view');
+  await p.click('[data-lv=flip]'); await p.waitForTimeout(1000); // カメラを切り替えても映像が続く
+  const t0 = await v.evaluate(() => document.getElementById('lvVideo').currentTime);
+  await v.waitForFunction(t => document.getElementById('lvVideo').currentTime > t + 1, t0, { timeout: 10000 });
+  // 撮る側との接続が切れたら、見る側が自動でつなぎ直す
+  await v.evaluate(() => { const pc = LV.pc, f = pc.onconnectionstatechange; pc.close(); Object.defineProperty(pc, 'connectionState', { value: 'failed' }); f(); });
+  await v.waitForFunction(() => LV.pc && LV.pc.connectionState === 'connected', null, { timeout: 40000 }); await playing(v);
+  await p.click('#lvEnd'); await p.click('#lvEnd');
+  await v.waitForFunction(() => document.getElementById('liveBox').hidden, null, { timeout: 15000 });
   // 本番の画面はデモの影響を受けない
   const real = await open('/honsen/'); await real.waitForSelector('.lgtable');
   assert.strictEqual(await real.evaluate(() => S.matches.length + '/' + S.title + '/' + document.title), '0/null/鴨王戦 本戦');

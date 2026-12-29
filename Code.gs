@@ -2022,8 +2022,35 @@ function honsenDemoDefault_() {
   return t ? [t.p1, t.p2] : honsenState_().standings.slice(0, 2).map(function (r) { return r.id; });
 }
 
+/**
+ * アプリからの直接配信で、中継サービスを使わず端末どうしをつなぐための、接続情報の受け渡し（ライブ配信 設計書 第5章）。
+ * シートは使わず、数分で消えるキャッシュにだけ置く。見る端末は空いている枠に offer を置き、撮る端末が poll で受け取って answer を返す
+ */
+var PEER_SLOTS = 4;
+function honsenPeer_(p) {
+  var c = CacheService.getScriptCache(), ID = /^[A-Za-z0-9_-]{8,64}$/, s = String(p.session || ''), v = String(p.viewer || ''), op = String(p.op || '');
+  var sdp = String(p.sdp || '');
+  if (!ID.test(s) || (op !== 'poll' && !ID.test(v)) || sdp.length > 30000) throw new Error('配信の情報が正しくありません');
+  var slots = [];
+  for (var i = 0; i < PEER_SLOTS; i++) slots.push('honsen_peer_' + s + '_' + i);
+  var ans = 'honsen_peer_ans_' + s + '_' + v;
+  if (op === 'poll') {
+    var got = c.getAll(slots);
+    return { offers: slots.filter(function (k) { return got[k]; }).map(function (k) { return JSON.parse(got[k]); }) };
+  }
+  if (op === 'join') {
+    var used = c.getAll(slots), free = slots.filter(function (k) { return !used[k]; });
+    if (!free.length) throw new Error('映像につなぐ端末が多すぎます');
+    c.put(free[Math.floor(Math.random() * free.length)], JSON.stringify({ viewer: v, sdp: sdp }), 30);
+    return {};
+  }
+  if (op === 'answer') { c.put(ans, JSON.stringify({ sdp: sdp, full: !!p.full }), 60); return {}; }
+  if (op === 'get') { var a = c.get(ans); return a ? JSON.parse(a) : {}; }
+  throw new Error('不明な操作です');
+}
 /** 本戦の読み取り・書き込みの窓口（handle_ から呼ぶ） */
 function honsenHandle_(action, p) {
+  if (action === 'honsenPeer') return honsenPeer_(p);
   if (!p.demo) {
     if (action === 'honsenDemo') throw new Error('不明な操作です');
     return honsenRun_(action, p);

@@ -145,9 +145,19 @@ const N = p => ({ kind: 'normal', points: p });
   await o.screenshot({ path: path.join(out, '3_overlay.png'), clip: { x: 0, y: 0, width: 1280, height: 250 } });
   await o.close();
 
-  // ③ アプリから直接配信する。受付の URL がないうちは使えない
+  // ③ アプリから直接配信する。受付の URL がないうちは、端末どうしを直接つなぐ
   await p.click('[data-vopen]'); await p.click('[data-vkind=app]');
-  assert.match(await p.textContent('#videoOps'), /まだ使えません/);
+  assert.match(await p.textContent('#videoOps'), /3台まで/);
+  await p.click('[data-vcam]'); await p.waitForSelector('#lvGo'); await p.click('#lvGo');
+  await p.waitForFunction(() => CAST.state === 'on' && /^p2p-/.test(CAST.session));
+  const views = [];
+  for (let i = 0; i < 4; i++) { const q = await open('/honsen/watch/'); await q.evaluate(id => openWatch(id), m1); views.push(q); }
+  await p.waitForFunction(() => /見ている端末: 3台/.test(document.getElementById('lvWho').textContent), null, { timeout: 45000 });
+  await p.waitForTimeout(3000);
+  assert.strictEqual((await Promise.all(views.map(q => q.evaluate(() => document.getElementById('lvVideo').videoWidth > 0)))).filter(Boolean).length, 3); // 4台目は待つ
+  for (const q of views) await q.close();
+  await p.click('#lvEnd'); await p.click('#lvEnd'); await p.waitForFunction(id => !CAST && !(watchData || findM(id)).video, m1);
+  await p.evaluate(() => pollWatch()); await p.click('[data-vopen]'); await p.click('[data-vkind=app]');
   setKey('live_worker_url', base + '/w');
   await p.click('#reloadBtn');
   await p.waitForSelector('[data-vcam]');
@@ -199,7 +209,7 @@ const N = p => ({ kind: 'normal', points: p });
   await v.click('#reloadBtn'); await v.click('nav button[data-tab=log]'); await v.click('.match.tap[data-sct="' + m1 + '"]');
   await v.waitForSelector('#liveBox iframe'); await v.waitForSelector('.sct');
   assert(!/autoplay=1/.test(await v.getAttribute('#liveBox iframe', 'src')));
-  assert(watchCalls.every(a => ['honsen', 'honsenWatch', 'honsenThrows'].includes(a)), '観戦用ページが書き込みの API を呼んだ');
+  assert(watchCalls.every(a => ['honsen', 'honsenWatch', 'honsenThrows', 'honsenPeer'].includes(a)), '観戦用ページが書き込みの API を呼んだ');
   // オフにすると、映像も印も見る側から消える
   await p.click('[data-liveon="0"]'); await p.waitForSelector('[data-liveon="1"]');
   await p.locator('[data-liveon]').scrollIntoViewIfNeeded(); await p.screenshot({ path: path.join(out, '7_admin_off.png') });
