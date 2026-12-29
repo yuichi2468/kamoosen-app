@@ -33,6 +33,7 @@ function makeSheet(name) {
 
 function loadGas(opts = {}) {
   const sheets = {};
+  const cache = {};
   let clock = opts.now || Date.parse('2026-11-25T10:00:00+09:00');
   const ss = {
     getSheetByName: n => sheets[n] || null,
@@ -48,6 +49,11 @@ function loadGas(opts = {}) {
     console, Math, JSON, Number, String, Array, Object, isNaN, parseInt, parseFloat, Error,
     Date: FakeDate,
     SpreadsheetApp: { getActiveSpreadsheet: () => ss, getUi: () => ({ createMenu: () => ({ addItem() { return this; }, addToUi() {} }) }) },
+    CacheService: { getScriptCache: () => ({
+      get: k => cache[k] && cache[k].until > clock ? cache[k].v : null,
+      getAll(ks) { const o = {}; ks.forEach(k => { const v = this.get(k); if (v) o[k] = v; }); return o; },
+      put(k, v, sec) { cache[k] = { v: String(v), until: clock + sec * 1000 }; }
+    }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return !ctx.__busy; }, releaseLock() {} }), getDocumentLock: () => ({ waitLock() {}, tryLock() { return !ctx.__docBusy; }, releaseLock() {} }) },
     Utilities: { formatDate: (d) => d.toISOString().replace(/\D/g, '').slice(2, 14) },
     HtmlService: {}, ContentService: {}

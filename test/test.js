@@ -1250,6 +1250,17 @@ t('順位: すべて同じなら予選順位', () => {
     eq(g.api('honsenWatch', { match_id: id }).ok, false); // 本番からはデモの試合が見えない
     eq(D('honsenWatch', { match_id: live }).ok, false);
     eq(D('honsenDemo', { p1: 'p1', p2: 'p3' }).data.matches.length, 0); // やり直すと空になる
+    // 映像の接続情報の受け渡し
+    const P = p => D('honsenPeer', Object.assign({ session: 'p2p-abcdefgh' }, p)), J = i => P({ op: 'join', viewer: 'v-viewer0' + i, sdp: 's' + i });
+    eq(g.api('honsenPeer', { op: 'poll', session: 'p2p-abcdefgh' }).data.offers, []); // 本番でも使える
+    eq(P({ op: 'join', viewer: 'x', sdp: 's' }).ok, false);
+    [1, 2, 3, 4].forEach(i => eq(J(i).ok, true)); eq(J(5).ok, false); // 枠は4つ
+    eq(P({ op: 'poll' }).data.offers.map(o => o.sdp).sort(), ['s1', 's2', 's3', 's4']);
+    eq(D('honsenPeer', { op: 'poll', session: 'p2p-zzzzzzzz' }).data.offers, []);
+    eq(P({ op: 'get', viewer: 'v-viewer01' }).data, {});
+    eq(P({ op: 'answer', viewer: 'v-viewer01', sdp: 'a1' }).ok, true);
+    eq(P({ op: 'get', viewer: 'v-viewer01' }).data.sdp, 'a1');
+    g.__advance(31000); eq(J(5).ok, true); // 古い枠は自動で空く
     eq(snap(), before); // 本番のシート（log も）は1文字も変わらない
     eq(g.api('honsen', {}).data.matches.map(m => m.id), [live]);
     eq(g.api('honsenCancel', { match_id: live, device: 'd1' }).ok, true); // デモのあとも本番の書き込みは本番のシートへ

@@ -570,7 +570,7 @@ body.viewonly header .sub { padding-right: 0; }
 body.haslive nav { position: static; }
 .lvframe { position: relative; background: #000; aspect-ratio: 16 / 9; max-height: max(200px, 45vh); width: 100%; overflow: hidden; }
 .lvframe iframe, .lvframe video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; }
-.lvnote { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; text-align: center; }
+.lvnote { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; text-align: center; white-space: pre-line; }
 .lvon { position: absolute; left: 8px; top: 8px; background: #c4281c; color: #fff; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
 .lvnote[hidden], .lvon[hidden], .lvbar [hidden] { display: none; }
 .lvbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; font-size: 12px; color: var(--muted); }
@@ -586,6 +586,7 @@ body.scoring #liveBox .lvframe { max-height: 18vh; }
 nav button[hidden] { display: none; }
 body.demo header { background: #a34a08; }
 body.demo .viewbanner { background: #ffedd5; color: #7c2d12; font-weight: 700; font-size: 13px; }
+.demosteps { margin: 0 0 10px; padding-left: 1.4em; }
 .demosel { display: block; margin: 8px 0; }
 .demosel span { display: block; font-size: 13px; }
 .demosel select { width: 100%; font-size: 16px; }
@@ -657,7 +658,7 @@ function store(k, v) { try { if (v === undefined) return localStorage.getItem(k)
 
 /* デモプレイ（…/honsen/?demo=1、見る側は …/honsen/watch/?demo=1）。サーバーは本番と別のシートに記録する */
 var DEMO = /[?&]demo=1(&|$)/.test(location.search);
-var VIEW_READ = { honsen: 1, honsenWatch: 1, honsenThrows: 1, schedule: 1 };
+var VIEW_READ = { honsen: 1, honsenWatch: 1, honsenThrows: 1, schedule: 1, honsenPeer: 1 }; // honsenPeer は映像の接続情報だけ（記録は書かない）
 function call(action, payload) {
   payload = payload || {};
   if (DEMO) { if (!/^honsen/.test(action)) return Promise.reject(new Error('デモでは使えません')); payload = Object.assign({}, payload, { demo: true }); }
@@ -1188,13 +1189,14 @@ function lvNote(t) { var e = document.getElementById('lvNote'); if (e) { e.textC
 function appConnect(key, v) {
   if (LV.key !== key) return;
   liveStop();
-  if (!S.settings.live_url) { lvNote('いまは映像を見られません'); return; }
+  var direct = /^p2p-/.test(v.session);
+  if (!direct && !S.settings.live_url) { lvNote('いまは映像を見られません'); return; }
   if (!window.RTCPeerConnection) { lvNote('このブラウザでは映像を見られません'); return; }
   if (document.visibilityState !== 'visible') { LV.timer = setTimeout(function () { appConnect(key, v); }, 2000); return; }
   var pc = LV.pc = new RTCPeerConnection(RTC_CONF), ms = new MediaStream(), alive = function () { return LV.key === key && LV.pc === pc; };
   var retry = function () {
     if (!alive()) return;
-    lvNote('映像を待っています…（自動でつなぎ直します）');
+    lvNote(direct ? '映像を待っています…（自動でつなぎ直します）\nつながらないときは、2台を同じWi-Fiにつないでください' : '映像を待っています…（自動でつなぎ直します）');
     LV.timer = setTimeout(function () { appConnect(key, v); }, Math.min(30000, 3000 * Math.pow(1.7, LV.tries++)));
   };
   pc.ontrack = function (e) {
@@ -1208,6 +1210,7 @@ function appConnect(key, v) {
     if (e.track.kind === 'video') { e.track.onmute = function () { if (alive()) lvNote('映像が止まっています'); }; e.track.onunmute = function () { if (alive()) lvNote(''); }; }
   };
   pc.onconnectionstatechange = function () { if (pc.connectionState === 'failed') { clearTimeout(LV.timer); retry(); } };
+  if (direct) { peerView(pc, v.session, alive).catch(retry); return; }
   liveCall('/view', { session: v.session, tracks: v.tracks }).then(function (d) {
     if (!alive()) return;
     return pc.setRemoteDescription({ type: 'offer', sdp: d.sdp }).then(function () { return pc.createAnswer(); }).then(function (a) { return pc.setLocalDescription(a); })
@@ -1226,7 +1229,7 @@ function castUpdate() {
   g.hidden = CAST.state !== 'ready'; document.getElementById('lvOn').hidden = !on;
   document.getElementById('lvMic').textContent = CAST.mic ? '🎤 音声あり' : '🔇 音声なし';
   document.getElementById('lvEnd').textContent = castArm ? 'もう一度押すと終了' : CAST.state === 'ready' ? 'やめる' : '配信を終了';
-  document.getElementById('lvWho').textContent = (m ? P(m.team1[0]).name + ' vs ' + P(m.team2[0]).name + '　' : '') + (CAST.state === 'ready' ? 'まだ配信していません' : 'この画面を開いたままにしてください');
+  document.getElementById('lvWho').textContent = (m ? P(m.team1[0]).name + ' vs ' + P(m.team2[0]).name + '　' : '') + (CAST.state === 'ready' ? 'まだ配信していません' : (CAST.peers ? '見ている端末: ' + peerCount(CAST) + '台　' : '') + 'この画面を開いたままにしてください');
   lvNote(CAST.note || (CAST.state === 'starting' ? '配信を始めています…' : CAST.state === 'retry' ? '電波が切れました。つなぎ直しています…' : ''));
 }
 function getCam(facing) {
@@ -1246,6 +1249,7 @@ function castOpen(mid) {
 function castWake() { if (CAST && CAST.state !== 'ready' && navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').then(function (w) { if (CAST) CAST.wake = w; else w.release(); }).catch(function () {}); }
 function castPublish(c) {
   if (CAST !== c) return;
+  if (!S.settings.live_url) { peerPublish(c); return; }
   if (c.pc) { c.pc.onconnectionstatechange = null; c.pc.close(); }
   var pc = c.pc = new RTCPeerConnection(RTC_CONF), ok = function () { return CAST === c && c.pc === pc; }, first = !c.session, old = c.session, timer;
   var failed = function (e) {
@@ -1284,6 +1288,71 @@ function castPublish(c) {
     });
   }).catch(failed);
 }
+/* 中継サービス（受付の URL）を設定していないときの直接配信。撮る端末と見る端末を直接つなぐ（接続情報は honsenPeer で受け渡す） */
+var PEER_MAX = 3, PEER_POLL = 2500;
+function randId(n) { return Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(n)), function (x) { return (x % 36).toString(36); }).join(''); }
+function gathered(pc) { // 接続先の候補が出そろうまで（長くても3秒）待つ
+  return new Promise(function (res) {
+    if (pc.iceGatheringState === 'complete') { res(); return; }
+    setTimeout(res, 3000);
+    pc.onicegatheringstatechange = function () { if (pc.iceGatheringState === 'complete') res(); };
+  });
+}
+function peerCount(c) { return Object.keys(c.peers).filter(function (k) { return c.peers[k] && c.peers[k].connectionState === 'connected'; }).length; }
+function peerPublish(c) {
+  var session = 'p2p-' + randId(16);
+  castAttach(c, session, '').then(function (done) {
+    if (CAST !== c) { if (done) act('honsenVideo', { op: 'stop', session_id: session }); return; }
+    if (!done) { c.state = 'ready'; castUpdate(); return; }
+    c.session = session; c.peers = {}; c.state = 'on'; c.note = '';
+    castWake(); castUpdate(); toast('配信を始めました');
+    peerPoll(c);
+  });
+}
+function peerPoll(c) {
+  if (CAST !== c) return;
+  call('honsenPeer', { op: 'poll', session: c.session }).then(function (d) {
+    if (CAST === c) d.offers.forEach(function (o) { if (!(o.viewer in c.peers)) peerAnswer(c, o); });
+  }).catch(function () {}).then(function () { if (CAST === c) setTimeout(function () { peerPoll(c); }, PEER_POLL); });
+}
+function peerAnswer(c, o) {
+  var live = Object.keys(c.peers).filter(function (k) { return c.peers[k]; }).length;
+  if (live >= PEER_MAX) { c.peers[o.viewer] = null; call('honsenPeer', { op: 'answer', session: c.session, viewer: o.viewer, full: true }).catch(function () {}); return; }
+  var pc = c.peers[o.viewer] = new RTCPeerConnection(RTC_CONF), drop = function () { clearTimeout(timer); pc.onconnectionstatechange = null; pc.close(); c.peers[o.viewer] = null; if (CAST === c) castUpdate(); };
+  var timer = setTimeout(drop, 40000); // つながらなかった端末の枠を空ける
+  pc.onconnectionstatechange = function () {
+    clearTimeout(timer);
+    if (pc.connectionState === 'failed') { drop(); return; }
+    if (pc.connectionState !== 'connected') timer = setTimeout(drop, pc.connectionState === 'disconnected' ? 8000 : 40000);
+    if (CAST === c) castUpdate();
+  };
+  pc.setRemoteDescription({ type: 'offer', sdp: o.sdp }).then(function () {
+    c.stream.getTracks().forEach(function (t) { pc.addTrack(t, c.stream); });
+    return pc.createAnswer();
+  }).then(function (a) { return pc.setLocalDescription(a); }).then(function () { return gathered(pc); }).then(function () {
+    pc.getSenders().forEach(function (s) { // 送る量の上限（設定できないブラウザではそのまま送る）
+      if (!s.track || s.track.kind !== 'video') return;
+      var q = s.getParameters(); if (q.encodings && q.encodings[0]) { q.encodings[0].maxBitrate = 1500000; s.setParameters(q).catch(function () {}); }
+    });
+    return call('honsenPeer', { op: 'answer', session: c.session, viewer: o.viewer, sdp: pc.localDescription.sdp });
+  }).catch(drop);
+}
+function peerView(pc, session, alive) { // 見る側。つながらなければ失敗を返し、呼び出し元がつなぎ直す
+  var viewer = 'v-' + randId(16), until = Date.now() + 30000;
+  var wait = function () {
+    if (!alive()) return;
+    if (Date.now() > until) throw new Error('時間切れ');
+    return call('honsenPeer', { op: 'get', session: session, viewer: viewer }).then(function (d) {
+      if (d.full) throw new Error('満員');
+      if (d.sdp) return alive() ? pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }) : null;
+      return new Promise(function (r) { setTimeout(r, 1500); }).then(wait);
+    });
+  };
+  pc.addTransceiver('video', { direction: 'recvonly' }); pc.addTransceiver('audio', { direction: 'recvonly' });
+  return pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { return gathered(pc); })
+    .then(function () { return call('honsenPeer', { op: 'join', session: session, viewer: viewer, sdp: pc.localDescription.sdp }); }).then(wait);
+}
+function castPcs(c) { return (c.pc ? [c.pc] : []).concat(Object.keys(c.peers || {}).map(function (k) { return c.peers[k]; }).filter(Boolean)); }
 function castAttach(c, session, old) {
   var m = findM(c.mid);
   if (old && !(m && m.status === 'playing')) return Promise.resolve(true); // 試合と試合の間につなぎ直したとき。次の試合に付けるまで待つ
@@ -1292,7 +1361,7 @@ function castAttach(c, session, old) {
 function castEnd() {
   var c = CAST;
   CAST = null; castArm = false;
-  if (c.pc) { c.pc.onconnectionstatechange = null; c.pc.close(); }
+  castPcs(c).forEach(function (pc) { pc.onconnectionstatechange = null; pc.close(); });
   c.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); });
   if (c.wake) c.wake.release().catch(function () {});
   S.matches.concat(watchData || []).forEach(function (m) { if (m.video && m.video.kind === 'app' && m.video.session === c.session) delete m.video; }); // 終わらせた配信を、この端末で見に行かないように
@@ -1307,7 +1376,7 @@ function castFlip() {
     c.stream = st; c.facing = next; c.note = '';
     st.getAudioTracks().forEach(function (t) { t.enabled = c.mic; });
     castWatchCam(c); castVideo(); castUpdate();
-    if (c.pc) c.pc.getSenders().forEach(function (s, i) { var t = st.getTracks().filter(function (x) { return s.track ? x.kind === s.track.kind : i === st.getTracks().indexOf(x); })[0]; if (t) s.replaceTrack(t); });
+    castPcs(c).forEach(function (pc) { pc.getSenders().forEach(function (s, i) { var t = st.getTracks().filter(function (x) { return s.track ? x.kind === s.track.kind : i === st.getTracks().indexOf(x); })[0]; if (t) s.replaceTrack(t); }); });
   }).catch(function (e) { if (CAST === c) { c.note = 'カメラが止まりました。「カメラを切り替える」を押してください'; castUpdate(); } toast(e.message || String(e), true); });
 }
 document.getElementById('liveBox').addEventListener('click', function (e) {
@@ -1351,8 +1420,7 @@ function videoOps(m) {
   h += '<div class="lvpicks">' + pick('embed', 'YouTubeをアプリの中に出す', 'チャンネルの「上級者向け機能」が必要です') +
     pick('link', live ? '点数入りのYouTubeをボタンで開く' : 'YouTubeをボタンで開く', live ? '配信用スコア画面を映像に重ねて配信します' : 'アプリの中で再生できないときに使います') +
     (live ? pick('app', 'このスマホで撮って直接配信する', 'YouTubeは使いません。録画は残りません') : '') + '</div>';
-  if (o.kind === 'app') h += !S.settings.live_url ? '<div class="warnbox">まだ使えません。運営メニューの「ライブ配信」で受付のURLを設定してください。</div>'
-    : CAST ? '<div class="warnbox">この端末はすでにカメラを開いています。</div>' : '<p class="muted">点数を入力するスマホとは別のスマホを使ってください。</p><button class="btn small" data-vcam="' + esc(m.id) + '">カメラを開く</button>';
+  if (o.kind === 'app') h += CAST ? '<div class="warnbox">この端末はすでにカメラを開いています。</div>' : '<p class="muted">点数を入力するスマホとは別のスマホを使ってください。</p>' + (S.settings.live_url ? '' : '<p class="muted">見られるのは' + PEER_MAX + '台までです。同じWi-Fiでないと、つながらないことがあります。</p>') + '<button class="btn small" data-vcam="' + esc(m.id) + '">カメラを開く</button>';
   if (o.kind === 'link' && live && overlayUrl(m.id)) h += '<p class="muted">先に、このURLを配信アプリ（PRISM Live Studio の Webウィジェット、OBS のブラウザソースなど）に入れて、映像に重ねてください。</p>' + copyRow(overlayUrl(m.id));
   if (o.kind === 'embed' || o.kind === 'link') h += '<label class="muted" for="vUrl">YouTubeの配信のURL</label><div class="row lvcopy"><input type="text" inputmode="url" id="vUrl" placeholder="https://youtube.com/live/…" value="' + esc(o.url) + '"><button class="btn small" data-vsave="' + esc(m.id) + '">付ける</button></div>';
   return h + '<div style="margin-top:8px"><button class="btn small ghost" data-vclose="1">閉じる</button></div></div>';
@@ -1397,7 +1465,7 @@ function adminLive() {
   h += '<p class="muted" style="margin-top:0">' + (on ? '試合に映像を付けられます。オフにすると、映像と「映像を付ける」が全員の画面から消えます（付けた映像の情報は残ります）。' : 'いまは映像に関する表示が全員の画面で隠れています。') + '</p><button class="btn small' + (on ? ' ghost' : '') + '" data-liveon="' + (on ? '0' : '1') + '">' + (on ? 'オフにする' : 'オンにする') + '</button>';
   if (!on) return h + '</div>';
   if (overlayUrl()) h += '<p class="muted">配信用スコア画面のURLです。いま行っている試合の点数に自動で切り替わるので、配信アプリに一度入れれば続けて使えます。同時に2試合あるときは、試合ごとのURL（観戦画面の「映像を付ける」）を使ってください。</p>' + copyRow(overlayUrl());
-  return h + '<p class="muted">アプリから直接配信するときの受付（Cloudflare Worker）のURLです。空欄なら直接配信は使えません。</p><div class="row lvcopy"><input type="text" inputmode="url" id="liveUrl" placeholder="https://….workers.dev" value="' + esc(S.settings.live_url || '') + '"><button class="btn small" id="liveUrlSave">保存して確認</button></div></div>';
+  return h + '<p class="muted">アプリから直接配信するときの受付（Cloudflare Worker）のURLです。空欄のときはスマホどうしを直接つなぎます（見られるのは' + PEER_MAX + '台まで）。</p><div class="row lvcopy"><input type="text" inputmode="url" id="liveUrl" placeholder="https://….workers.dev" value="' + esc(S.settings.live_url || '') + '"><button class="btn small" id="liveUrlSave">保存して確認</button></div></div>';
 }
 
 /* ---- デモプレイ ---- */
@@ -1415,9 +1483,18 @@ function demoSetup() {
     '<div class="row" style="margin-top:10px"><button class="btn" data-demogo="1"' + (ok ? '' : ' disabled') + '>この2人で始める</button>' + (S.title ? '<button class="btn ghost" data-demono="1">やめる</button>' : '') + '</div></div>';
 }
 function demoTools() {
-  return '<div class="card"><h2>デモの操作</h2><button class="btn small ghost" data-demonew="1">はじめからやり直す・2人を変える</button>' +
-    (API_URL ? '<p class="muted">ほかのスマホで観戦を試すときは、このURLを開きます。</p>' + copyRow(demoUrl(true)) : '') +
+  return (window.RTCPeerConnection && S.settings.live_on ? '<div class="card"><h2>映像配信を試す</h2>' + (CAST ? '<p class="muted" style="margin:0">この端末のカメラを開いています。画面の上の「配信を始める」を押してください。</p>'
+    : '<p class="muted" style="margin-top:0">スマホを2台使います。同じWi-Fiにつないでください。</p><ol class="demosteps"><li>撮るスマホ（この端末）で「カメラを開く」を押し、画面の上の「配信を始める」を押す</li><li>もう1台で下の「見る画面」のURLを開き、試合を押す</li></ol><button class="btn small" data-democam="1">カメラを開く</button>') +
+    (API_URL ? '<p class="muted">見る画面</p>' + copyRow(demoUrl(true)) : '') +
+    (S.settings.live_url ? '' : '<p class="muted" style="font-size:12px;margin:8px 0 0">いまはスマホどうしを直接つなぎます（見られるのは' + PEER_MAX + '台まで）。本番のタイトル戦でも同じように使えます。</p>') + '</div>' : '') +
+    '<div class="card"><h2>デモの操作</h2><button class="btn small ghost" data-demonew="1">はじめからやり直す・2人を変える</button>' +
     '<p class="muted" style="font-size:12px;margin:8px 0 0">デモは全員で1つです。ほかの人が使っているときは、やり直さないでください。</p></div>';
+}
+function demoCam() { // 試合中の試合を開いてカメラを出す。なければ次の試合を始める（先攻は1位の役）
+  var open = function () { var m = S.matches.filter(function (x) { return x.status === 'playing'; })[0]; if (m) { openWatch(m.id); castOpen(m.id); } else render(); return !!m; };
+  if (open()) return;
+  if (!S.title.next_card) { toast('試合がすべて終わっています。「はじめからやり直す」を押してください', true); return; }
+  act('honsenStart', { card_id: S.title.next_card, first_team: 1 }).then(open);
 }
 function demoFill() { // このセットの終わりまで、適当な点数を自動で入れる
   var loc = LC[scoringId], m = findM(scoringId), st = molkkyReplay(engineOf(m, loc), loc.throws), leg = st.leg;
@@ -1430,11 +1507,12 @@ function demoFill() { // このセットの終わりまで、適当な点数を�
 }
 document.getElementById('main').addEventListener('change', function (e) { var i = e.target.dataset.demosel; if (i !== undefined) { demoSel[i] = e.target.value; e.target.blur(); render(); } });
 document.getElementById('main').addEventListener('click', function (e) {
-  var t = e.target.closest('[data-demogo],[data-demono],[data-demonew],[data-demofill]'); if (!t || !DEMO) return;
+  var t = e.target.closest('[data-demogo],[data-demono],[data-demonew],[data-demofill],[data-democam]'); if (!t || !DEMO) return;
   var d = t.dataset;
   if (d.demonew) { demoSel = [S.title.p1, S.title.p2]; render(); window.scrollTo(0, 0); }
   else if (d.demono) { demoSel = null; render(); }
   else if (d.demofill) demoFill();
+  else if (d.democam) { t.disabled = true; demoCam(); }
   else { t.disabled = true; act('honsenDemo', { p1: demoSel[0], p2: demoSel[1] }, 'デモを始めました').then(function (r) { if (r) { demoSel = null; histTbl = {}; } render(); }); }
 });
 
