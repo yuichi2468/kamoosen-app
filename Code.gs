@@ -1111,6 +1111,7 @@ function appendObj_(name, obj) {
 }
 
 function log_(action, by, detail) {
+  if (HONSEN_DEMO) return; // デモの操作は本番のログに残さない
   try { appendObj_(SHEET.log, { at: new Date(), action: action, by: by || '', detail: typeof detail === 'string' ? detail : JSON.stringify(detail) }); } catch (e) { /* ログ失敗は無視 */ }
 }
 
@@ -1792,6 +1793,7 @@ function honsenComputedSeeds_(cfg, players) {
 /** 予選順位の並び。settings の honsen_seeds（カンマ区切りの選手ID）があればそれを使う */
 function honsenSeeds_(cfg, players) {
   var saved = parseIds_(cfg.honsen_seeds);
+  if (HONSEN_DEMO) return { ids: saved, info: saved.map(function (id) { return { id: id, qual_rank: null, fixed: false, total: null }; }), confirmed: true };
   var calc = honsenComputedSeeds_(cfg, players);
   if (!saved.length) return { ids: calc.map(function (s) { return s.id; }), info: calc, confirmed: false };
   var byId = {}; calc.forEach(function (s) { byId[s.id] = s; });
@@ -1812,7 +1814,7 @@ function honsenMatchOut_(m, cardMap, withThrows, videos) {
 
 /** 本戦の画面に渡すデータ */
 function honsenState_() {
-  var cfg = readSettings_(), players = readPlayers_(), cards = readHonsenCards_(), matches = readHonsenMatches_();
+  var cfg = honsenCfg_(), players = readPlayers_(), cards = readHonsenCards_(), matches = readHonsenMatches_();
   var seeds = honsenSeeds_(cfg, players);
   var comp = computeHonsen(cards, matches, seeds.ids, cfg);
   var cardMap = {}; comp.cards.forEach(function (c) { cardMap[c.card_id] = c; });
@@ -1835,11 +1837,12 @@ function honsenState_() {
 
 /** 本戦の書き込み（ロックの中で呼ぶ）。返り値は writeLocked_ と同じ形 */
 function honsenWrite_(action, p) {
-  var cfg = readSettings_(), players = readPlayers_(), now = Date.now();
+  var cfg = honsenCfg_(), players = readPlayers_(), now = Date.now();
   var cards = readHonsenCards_(), matches = readHonsenMatches_();
   var device = deviceLabel_(p.device);
   var findHM = function (id) { var m = matches.filter(function (x) { return x.match_id === String(id || ''); })[0]; if (!m) throw new Error('試合が見つかりません'); return m; };
 
+  if (action === 'honsenDemo') return honsenDemoReset_(p, players, cfg);
   if (action === 'honsenAdmin') {
     if (String(p.admin_key || '') !== String(cfg.admin_key) || String(cfg.admin_key) === '') throw new Error('運営パスワードが違います');
     var op = String(p.op || '');
@@ -1924,7 +1927,7 @@ function honsenWrite_(action, p) {
     if (err) throw new Error(err);
     var card = comp2.cards.filter(function (x) { return x.card_id === String(p.card_id); })[0];
     var first = card.stage === 'title' && card.auto_first ? card.auto_first : Number(p.first_team);
-    var idBase = 'H' + Utilities.formatDate(new Date(now), 'Asia/Tokyo', 'yyMMddHHmmss'), id = idBase + Math.floor(Math.random() * 90 + 10);
+    var idBase = (HONSEN_DEMO ? 'D' : 'H') + Utilities.formatDate(new Date(now), 'Asia/Tokyo', 'yyMMddHHmmss'), id = idBase + Math.floor(Math.random() * 90 + 10);
     while (matches.some(function (x) { return x.match_id === id; })) id = idBase + Math.floor(Math.random() * 900 + 100); // 同じ秒に始めた試合（取り消したものも）と重ならないように
     honsenSheet_('honsen_matches');
     appendObj_(SHEET.honsen_matches, { match_id: id, card_id: card.card_id, started_at: new Date(now), p1: card.p1, p2: card.p2, first_team: first,
@@ -1984,15 +1987,69 @@ function honsenWrite_(action, p) {
   throw new Error('不明な操作です');
 }
 
+/* ---- デモプレイ（タイトル戦の練習。タイトル戦デモ 設計書） ----
+ * 本番と同じ処理を、名前の先頭に demo_ が付いた別のシートに対して動かす。本番の対戦表・試合・設定・ログには書かない。 */
+var HONSEN_DEMO = false;
+var DEMO_KEYS = ['honsen_cards', 'honsen_matches', 'honsen_throws', 'honsen_videos'];
+
+/** 本戦の設定。デモでは期間とオン・オフに関係なく、いつでも練習できるようにする */
+function honsenCfg_() {
+  var cfg = readSettings_();
+  if (!HONSEN_DEMO) return cfg;
+  var t = readHonsenCards_()[0];
+  cfg.title_start_at = '2026-01-01T00:00:00+09:00'; cfg.title_end_at = '';
+  cfg.live_enabled = true;
+  cfg.honsen_seeds = t ? t.p1 + ',' + t.p2 : '';
+  return cfg;
+}
+/** デモをはじめからにする: デモ用のシートを空にして、選んだ2人のタイトル戦のカードを作る */
+function honsenDemoReset_(p, players, cfg) {
+  var ids = [String(p.p1 || ''), String(p.p2 || '')];
+  if (ids[0] === ids[1] || !ids.every(function (id) { return players.some(function (x) { return x.player_id === id; }); })) throw new Error('対戦する2人を選んでください');
+  DEMO_KEYS.forEach(function (k) {
+    if (SHEET[k].indexOf('demo_') !== 0) throw new Error('デモ用のシートではありません'); // 本番のシートを消さないための確認
+    var sh = honsenSheet_(k), n = sh.getLastRow() - 1;
+    if (n > 0) sh.getRange(2, 1, n, HEADERS[k].length).clearContent();
+  });
+  var rows = [], games = num_(cfg.title_wins, 3) * 2 - 1;
+  for (var g = 1; g <= games; g++) rows.push(HEADERS.honsen_cards.map(function (h) { return { card_id: 'T' + g, stage: 'title', game_no: g, p1: ids[0], p2: ids[1] }[h] || ''; }));
+  honsenSheet_('honsen_cards').getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+  return {};
+}
+/** デモの2人の初期値: 本番のタイトル戦の2人。まだ決まっていなければ、いまの順位戦の上位2人 */
+function honsenDemoDefault_() {
+  var t = readHonsenCards_().filter(function (c) { return c.stage === 'title'; })[0];
+  return t ? [t.p1, t.p2] : honsenState_().standings.slice(0, 2).map(function (r) { return r.id; });
+}
+
 /** 本戦の読み取り・書き込みの窓口（handle_ から呼ぶ） */
 function honsenHandle_(action, p) {
+  if (!p.demo) {
+    if (action === 'honsenDemo') throw new Error('不明な操作です');
+    return honsenRun_(action, p);
+  }
+  if (action === 'honsenAdmin') throw new Error('デモでは運営の操作はできません');
+  var real = {}, def = null;
+  if (action === 'honsen' && !(sheetExists_('demo_' + SHEET.honsen_cards) && ss_().getSheetByName('demo_' + SHEET.honsen_cards).getLastRow() > 1)) def = honsenDemoDefault_();
+  DEMO_KEYS.forEach(function (k) { real[k] = SHEET[k]; SHEET[k] = 'demo_' + SHEET[k]; });
+  HONSEN_DEMO = true;
+  try {
+    var r = honsenRun_(action, p);
+    if (def) r.demo_default = def;
+    return r;
+  } finally {
+    HONSEN_DEMO = false;
+    DEMO_KEYS.forEach(function (k) { SHEET[k] = real[k]; });
+  }
+}
+function honsenRun_(action, p) {
   if (action === 'honsen') return honsenState_();
   if (action === 'honsenWatch' || action === 'honsenThrows') {
     var cards = readHonsenCards_(), cardMap = {};
     cards.forEach(function (c) { cardMap[c.card_id] = c; });
     var m = readHonsenMatches_().filter(function (x) { return x.match_id === String(p.match_id || ''); })[0];
     if (!m) throw new Error('試合が見つかりません');
-    var liveOn = toBool_(readSettings_().live_enabled);
+    var liveOn = toBool_(honsenCfg_().live_enabled);
     return { now: Date.now(), live_on: liveOn, match: honsenMatchOut_(m, cardMap, true, liveOn ? honsenVideoMap_() : {}) };
   }
   var lock = LockService.getScriptLock();
