@@ -1170,6 +1170,66 @@ t('順位: すべて同じなら予選順位', () => {
     // 同じカードはもう始められない
     eq(g.api('honsenStart', { card_id: 'L1', first_team: 1, device: 'd1' }).ok, false);
   });
+  t('ライブ配信: YouTube の URL から動画の ID を取り出す', () => {
+    const g = mkH(), id = 'dQw4w9WgX-_';
+    ['https://www.youtube.com/watch?v=' + id, 'https://m.youtube.com/watch?app=desktop&v=' + id + '&t=10s', 'https://youtube.com/live/' + id + '?feature=share', 'https://youtu.be/' + id + '?si=abc', 'youtu.be/' + id, ' https://studio.youtube.com/video/' + id + '/livestreaming ']
+      .forEach(u => eq(g.youtubeId(u), id, u));
+    ['', id, 'https://example.com/watch?v=' + id, 'https://youtube.com.evil.test/live/' + id, 'https://evil.test/?u=https://youtu.be/' + id, 'https://youtu.be/short', 'https://youtu.be/' + id + 'x', 'javascript:alert(1)']
+      .forEach(u => eq(g.youtubeId(u), '', u));
+  });
+  t('ライブ配信: 映像を付ける・引き継ぐ・外す。記録中のスコア送信（rev）とぶつからない', () => {
+    const g = mkH(), V = p => g.api('honsenVideo', Object.assign({ device: 'cam' }, p));
+    const vid = (r, id) => JSON.parse(JSON.stringify(r.data.matches.find(m => m.id === id).video || null));
+    g.api('honsenAdmin', { admin_key: 'k', op: 'cards' });
+    g.api('honsenAdmin', { admin_key: 'k', op: 'liveOn', on: true });
+    const m1 = g.api('honsenStart', { card_id: 'L1', first_team: 1, device: 'd1' }).data.started;
+    const m2 = g.api('honsenStart', { card_id: 'L6', first_team: 1, device: 'd2' }).data.started;
+    eq(V({ match_id: m1, op: 'youtube', url: 'https://example.com/' }).ok, false);
+    eq(V({ match_id: 'nai', op: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ' }).error, '試合が見つかりません');
+    let r = V({ match_id: m1, op: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ', show: 'link' });
+    eq(r.ok, true, r.error);
+    eq(vid(r, m1), { kind: 'youtube', id: 'dQw4w9WgXcQ', show: 'link' });
+    eq(vid(r, m2), null);
+    // 映像を付けたあとも、記録している端末はそのまま送れる
+    r = g.api('honsenSync', { match_id: m1, throws: [].concat(legW(true), legW(false)), leg3_first: null, leg_orders: [], base_rev: 0, device: 'd1' });
+    eq(r.ok, true, r.error);
+    eq(vid(r, m1).id, 'dQw4w9WgXcQ'); // 終わった試合でも録画として残る
+    eq(vid(V({ match_id: m2, op: 'copy', from: m1 }), m2).id, 'dQw4w9WgXcQ');
+    eq(JSON.parse(JSON.stringify(g.api('honsenWatch', { match_id: m2 }).data.match.video)).kind, 'youtube');
+    // アプリからの配信
+    const s1 = 'a'.repeat(32), s2 = 'b'.repeat(32);
+    eq(V({ match_id: m1, op: 'app', session_id: s1, tracks: ['video'] }).ok, false); // 終わった試合
+    eq(V({ match_id: m2, op: 'app', session_id: 'x/../y', tracks: ['video'] }).ok, false);
+    r = V({ match_id: m2, op: 'app', session_id: s1, tracks: ['video', 'audio'] });
+    eq(vid(r, m2), { kind: 'app', session: s1, tracks: ['video', 'audio'] });
+    eq(vid(V({ match_id: m2, op: 'app', session_id: s2, tracks: ['video'], old_session: s1 }), m2).session, s2);
+    eq(vid(V({ op: 'stop', session_id: s1 }), m2).session, s2); // 別の配信の終了では消えない
+    eq(vid(V({ op: 'stop', session_id: s2 }), m2), null);
+    eq(vid(V({ match_id: m1, op: 'clear' }), m1), null);
+    eq(g.__sheets.honsen_videos.getLastRow(), 3); // 1試合1行
+  });
+  t('ライブ配信: 運営がオン・オフできる。はじめはオフ。オフの間は映像を渡さず、付けられない', () => {
+    const g = mkH(), on = v => g.api('honsenAdmin', { admin_key: 'k', op: 'liveOn', on: v });
+    g.api('honsenAdmin', { admin_key: 'k', op: 'cards' });
+    const id = g.api('honsenStart', { card_id: 'L1', first_team: 1, device: 'd1' }).data.started;
+    const add = () => g.api('honsenVideo', { match_id: id, op: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ', device: 'x' });
+    eq(g.api('honsen', {}).data.settings.live_on, false);
+    eq(add().ok, false);
+    eq(g.api('honsenAdmin', { admin_key: 'x', op: 'liveOn', on: true }).ok, false);
+    eq(on(true).data.settings.live_on, true);
+    eq(add().data.matches[0].video.id, 'dQw4w9WgXcQ');
+    eq(on(false).data.matches[0].video || null, null);
+    eq(g.api('honsenWatch', { match_id: id }).data.match.video || null, null);
+    eq(on(true).data.matches[0].video.id, 'dQw4w9WgXcQ'); // オフにしても情報は残る
+  });
+  t('ライブ配信: 受付の URL は運営だけが変えられる', () => {
+    const g = mkH();
+    g.api('honsenAdmin', { admin_key: 'k', op: 'liveOn', on: true });
+    eq(g.api('honsen', {}).data.settings.live_url, '');
+    eq(g.api('honsenAdmin', { admin_key: 'x', op: 'liveUrl', url: 'https://a.workers.dev' }).ok, false);
+    eq(g.api('honsenAdmin', { admin_key: 'k', op: 'liveUrl', url: 'http://a.workers.dev' }).ok, false);
+    eq(g.api('honsenAdmin', { admin_key: 'k', op: 'liveUrl', url: 'https://a.workers.dev/' }).data.settings.live_url, 'https://a.workers.dev');
+  });
   t('本戦API: 試合中の選手はほかのカードを始められない・締切後は開始できない', () => {
     const g = mkH();
     g.api('honsenAdmin', { admin_key: 'k', op: 'cards' });

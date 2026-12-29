@@ -25,7 +25,8 @@ var SHEET = {
   stats: 'stats',
   honsen_cards: 'honsen_cards',
   honsen_matches: 'honsen_matches',
-  honsen_throws: 'honsen_throws'
+  honsen_throws: 'honsen_throws',
+  honsen_videos: 'honsen_videos'
 };
 
 var HEADERS = {
@@ -52,6 +53,7 @@ var HEADERS = {
   honsen_matches: ['match_id', 'card_id', 'started_at', 'ended_at', 'p1', 'p2', 'first_team', 'leg3_first', 'leg_orders', 'throws_json', 'rev', 'scorer',
                    'status', 'winner', 'legs1', 'legs2', 'score1', 'score2', 'started_by', 'entered_by', 'note'],
   honsen_throws: ['match_id', 'leg', 'seq', 'team', 'player_id', 'kind', 'pins', 'points', 'score_after', 'miss_streak', 'event'],
+  honsen_videos: ['match_id', 'kind', 'url', 'show', 'session_id', 'tracks', 'set_at', 'device'],
   schedule: ['player_id', 'date', 'hour', 'place', 'place_other', 'format', 'comment', 'created_at', 'updated_at', 'device', 'gear', 'via'],
   // 全員のスタッツ（見るだけの表。1行目にグループ名、2行目に項目名を出す。全員のスタッツ 設計書）
   stats: ['順位', '名前', '合計', '8位との差', 'レート', 'ボーナス', '最低条件', '通過圏',
@@ -112,7 +114,9 @@ var DEFAULT_SETTINGS = [
   ['title_end_at', '', '本戦: タイトル戦の締切（空欄なら締切なし）'],
   ['honsen_seeds', '', '本戦: 予選順位の並び（選手IDのカンマ区切り、上から。鴨王は参考順位の位置。空欄なら予選の結果から自動。運営画面の「予選順位を確定」で入る）'],
   ['league_advance', 2, '本戦: 順位戦からタイトル戦へ進む人数'],
-  ['title_wins', 3, '本戦: タイトル戦で優勝に必要な勝ち数（3 なら5番勝負）']
+  ['title_wins', 3, '本戦: タイトル戦で優勝に必要な勝ち数（3 なら5番勝負）'],
+  ['live_enabled', false, '本戦: ライブ配信の機能を画面に出すか（TRUE / FALSE）。運営メニューの「ライブ配信」で切り替えられる'],
+  ['live_worker_url', '', '本戦: アプリから直接配信するときの受付（Cloudflare Worker）の URL。空欄なら直接配信は使わない']
 ];
 
 /* =====================================================================
@@ -1712,6 +1716,70 @@ function readHonsenMatches_() {
   });
 }
 
+/* ---- ライブ配信（ライブ配信 設計書）。映像の情報は試合の記録と別のシートに置き、スコアの送信（rev）とぶつからないようにする ---- */
+
+/** YouTube の URL から動画の ID（11文字）を取り出す。YouTube の動画でなければ '' */
+function youtubeId(url) {
+  var m = /^(?:https?:\/\/)?(?:(?:(?:www|m)\.)?youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|live\/|embed\/)|youtu\.be\/|studio\.youtube\.com\/video\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(String(url || '').trim());
+  return m ? m[1] : '';
+}
+function readHonsenVideos_() {
+  if (!sheetExists_(SHEET.honsen_videos)) return [];
+  return readTable_(SHEET.honsen_videos).map(function (v) {
+    v.match_id = String(v.match_id); v.kind = String(v.kind || ''); v.session_id = String(v.session_id || '');
+    return v;
+  });
+}
+/** 画面に渡す映像の情報 { match_id: { kind: 'youtube', id, show } | { kind: 'app', session, tracks } } */
+function honsenVideoMap_() {
+  var map = {};
+  readHonsenVideos_().forEach(function (v) {
+    if (v.kind === 'youtube') { var id = youtubeId(v.url); if (id) map[v.match_id] = { kind: 'youtube', id: id, show: v.show === 'link' ? 'link' : 'embed' }; }
+    else if (v.kind === 'app' && v.session_id) map[v.match_id] = { kind: 'app', session: v.session_id, tracks: String(v.tracks || '').split(',').filter(String) };
+  });
+  return map;
+}
+/** 試合に映像を付ける・外す（ロックの中で呼ぶ） */
+function honsenVideoWrite_(p, matches, device, now) {
+  var op = String(p.op || ''), rows = readHonsenVideos_();
+  var SID = /^[A-Za-z0-9_-]{8,128}$/;
+  var EMPTY = { kind: '', url: '', show: '', session_id: '', tracks: '', set_at: new Date(now), device: device };
+  if (op === 'stop') { // アプリからの配信の終了。同じ配信を付けた試合すべてから外す（別の人の配信は消さない）
+    rows.forEach(function (v) { if (v.kind === 'app' && v.session_id && v.session_id === String(p.session_id || '')) setCells_(SHEET.honsen_videos, v._row, EMPTY); });
+    log_('honsenVideo', device, { op: op });
+    return {};
+  }
+  var m = matches.filter(function (x) { return x.match_id === String(p.match_id || ''); })[0];
+  if (!m || m.status === 'void') throw new Error('試合が見つかりません');
+  var set = null;
+  if (op === 'youtube') {
+    var id = youtubeId(p.url);
+    if (!id) throw new Error('YouTube の動画の URL を貼ってください');
+    set = { kind: 'youtube', url: 'https://youtu.be/' + id, show: p.show === 'link' ? 'link' : 'embed', session_id: '', tracks: '' };
+  } else if (op === 'app') {
+    if (m.status !== 'playing') throw new Error('アプリからの配信は試合中だけ付けられます');
+    var tr = (p.tracks || []).map(String);
+    if (!SID.test(String(p.session_id || '')) || !tr.length || tr.length > 2 || !tr.every(function (x) { return /^[A-Za-z0-9_-]{1,64}$/.test(x); })) throw new Error('配信の情報が正しくありません');
+    set = { kind: 'app', url: '', show: '', session_id: String(p.session_id), tracks: tr.join(',') };
+    if (p.old_session) rows.forEach(function (v) { // つなぎ直したとき、同じ配信を付けたほかの試合も新しい接続に変える
+      if (v.session_id === String(p.old_session) && v.match_id !== m.match_id) setCells_(SHEET.honsen_videos, v._row, { session_id: set.session_id, tracks: set.tracks });
+    });
+  } else if (op === 'copy') {
+    var src = rows.filter(function (v) { return v.match_id === String(p.from || '') && v.kind; })[0];
+    if (!src) throw new Error('前の試合に映像が付いていません');
+    if (src.kind === 'app' && m.status !== 'playing') throw new Error('アプリからの配信は試合中だけ付けられます');
+    set = { kind: src.kind, url: src.url, show: src.show, session_id: src.session_id, tracks: src.tracks };
+  } else if (op === 'clear') set = EMPTY;
+  else throw new Error('不明な操作です');
+  set.set_at = new Date(now); set.device = device;
+  honsenSheet_('honsen_videos');
+  var row = rows.filter(function (v) { return v.match_id === m.match_id; })[0];
+  if (row) setCells_(SHEET.honsen_videos, row._row, set);
+  else if (op !== 'clear') { set.match_id = m.match_id; appendObj_(SHEET.honsen_videos, set); }
+  log_('honsenVideo', device, { match_id: m.match_id, op: op });
+  return {};
+}
+
 /** 予選の結果から出した予選順位（設定に保存していなければこれを使う） */
 function honsenComputedSeeds_(cfg, players) {
   var matches = readMatches_(), bonus = readBonus_();
@@ -1730,13 +1798,14 @@ function honsenSeeds_(cfg, players) {
   return { ids: saved, info: saved.map(function (id) { return byId[id] || { id: id, qual_rank: null, fixed: false, total: null }; }), confirmed: true };
 }
 
-function honsenMatchOut_(m, cardMap, withThrows) {
+function honsenMatchOut_(m, cardMap, withThrows, videos) {
   var c = cardMap[m.card_id] || {};
   var o = { id: m.match_id, card_id: m.card_id, stage: c.stage || '', game_no: c.game_no || 0, started_at: toTime_(m.started_at), ended_at: toTime_(m.ended_at),
     team1: [m.p1], team2: [m.p2], first_team: m.first_team, leg3_first: m.leg3_first, use_order: true, status: m.status,
     winner: m.winner === '' || m.winner === undefined ? null : Number(m.winner), legs1: m.legs1, legs2: m.legs2,
     rev: m.rev, scorer: m.scorer, started_by: String(m.started_by || ''), note: String(m.note || '') };
   if (m.status === 'done' || m.status === 'playing') o.leg_scores = honsenMatchResult_(m).legScores;
+  if (videos && videos[m.match_id]) o.video = videos[m.match_id];
   if (withThrows || m.status === 'playing') { o.throws = m.throwList; o.leg_orders = m.legOrders; }
   return o;
 }
@@ -1747,11 +1816,12 @@ function honsenState_() {
   var seeds = honsenSeeds_(cfg, players);
   var comp = computeHonsen(cards, matches, seeds.ids, cfg);
   var cardMap = {}; comp.cards.forEach(function (c) { cardMap[c.card_id] = c; });
-  var pr = honsenPeriods_(cfg);
+  var pr = honsenPeriods_(cfg), liveOn = toBool_(cfg.live_enabled), videos = liveOn ? honsenVideoMap_() : {};
   return {
     now: Date.now(),
     settings: { league_start_at: pr.league_start_at, league_end_at: pr.league_end_at, title_start_at: pr.title_start_at, title_end_at: isNaN(pr.title_end_at) ? null : pr.title_end_at,
-                league_advance: num_(cfg.league_advance, 2), title_wins: num_(cfg.title_wins, 3) },
+                league_advance: num_(cfg.league_advance, 2), title_wins: num_(cfg.title_wins, 3),
+                live_on: liveOn, live_url: !liveOn ? '' : String(cfg.live_worker_url || '').trim().replace(/\/+$/, '') },
     players: players.map(function (p) { return { id: p.player_id, name: String(p.name) }; }),
     seeds: seeds.info.map(function (s) { return { id: s.id, qual_rank: s.qual_rank, fixed: s.fixed, total: s.total }; }),
     seeds_confirmed: seeds.confirmed,
@@ -1759,7 +1829,7 @@ function honsenState_() {
     standings: comp.standings,
     league_done: comp.league_done,
     title: comp.title,
-    matches: matches.filter(function (m) { return m.status !== 'void'; }).map(function (m) { return honsenMatchOut_(m, cardMap, false); }).reverse()
+    matches: matches.filter(function (m) { return m.status !== 'void'; }).map(function (m) { return honsenMatchOut_(m, cardMap, false, videos); }).reverse()
   };
 }
 
@@ -1775,6 +1845,18 @@ function honsenWrite_(action, p) {
     var op = String(p.op || '');
     var seeds = honsenSeeds_(cfg, players);
     if (op === 'check') return { value: { ok: true } };
+    if (op === 'liveOn') { // ライブ配信の機能を出す・隠す（付けた映像の情報は消さない）
+      setSetting_('live_enabled', !!p.on);
+      log_('honsenLiveOn', 'admin', p.on ? 'オン' : 'オフ');
+      return {};
+    }
+    if (op === 'liveUrl') { // アプリから直接配信するときの受付（Cloudflare Worker）の URL
+      var lu = String(p.url || '').trim().replace(/\/+$/, '');
+      if (lu && !/^https:\/\/[A-Za-z0-9.-]+$/.test(lu)) throw new Error('https:// で始まる受付の URL を入れてください');
+      setSetting_('live_worker_url', lu);
+      log_('honsenLiveUrl', 'admin', lu);
+      return {};
+    }
     if (op === 'seeds') { // 予選順位を確定（いまの並びを settings に保存）
       var ids = p.ids ? parseIds_(p.ids) : seeds.ids;
       setSetting_('honsen_seeds', ids.join(','));
@@ -1851,6 +1933,9 @@ function honsenWrite_(action, p) {
     return { started: id };
   }
 
+  if (action === 'honsenVideo' && !toBool_(cfg.live_enabled) && p.op !== 'stop') throw new Error('ライブ配信はいま使えません（運営がオフにしています）');
+  if (action === 'honsenVideo') return honsenVideoWrite_(p, matches, device, now);
+
   var m = findHM(p.match_id);
   if (action === 'honsenCancel') {
     if (m.status !== 'playing') throw new Error('試合中の試合だけ取り消せます');
@@ -1907,7 +1992,8 @@ function honsenHandle_(action, p) {
     cards.forEach(function (c) { cardMap[c.card_id] = c; });
     var m = readHonsenMatches_().filter(function (x) { return x.match_id === String(p.match_id || ''); })[0];
     if (!m) throw new Error('試合が見つかりません');
-    return { now: Date.now(), match: honsenMatchOut_(m, cardMap, true) };
+    var liveOn = toBool_(readSettings_().live_enabled);
+    return { now: Date.now(), live_on: liveOn, match: honsenMatchOut_(m, cardMap, true, liveOn ? honsenVideoMap_() : {}) };
   }
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_WAIT_MS)) throw new Error(BUSY_MSG);
